@@ -184,6 +184,10 @@ namespace TennisIntelligence.Migrations
                         .HasPrecision(10, 2)
                         .HasColumnType("numeric(10,2)");
 
+                    b.Property<decimal?>("Vo2MaxMlPerKgPerMin")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("LastImportBatchId");
