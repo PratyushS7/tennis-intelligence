@@ -335,6 +335,10 @@ namespace TennisIntelligence.Migrations
                     b.Property<int>("RejectedRecords")
                         .HasColumnType("integer");
 
+                    b.Property<string>("RejectionReasons")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
                     b.Property<int>("SchemaVersion")
                         .HasColumnType("integer");
 
