@@ -445,6 +445,9 @@ namespace TennisIntelligence.Migrations
                     b.Property<int>("EnergyLevel")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("ExternalWorkoutId")
+                        .HasColumnType("integer");
+
                     b.Property<bool?>("FocusAchieved")
                         .HasColumnType("boolean");
 
@@ -481,6 +484,10 @@ namespace TennisIntelligence.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ExternalWorkoutId")
+                        .IsUnique()
+                        .HasFilter("\"ExternalWorkoutId\" IS NOT NULL");
 
                     b.ToTable("Sessions");
                 });
@@ -535,6 +542,16 @@ namespace TennisIntelligence.Migrations
                     b.Navigation("Goal");
 
                     b.Navigation("Session");
+                });
+
+            modelBuilder.Entity("TennisIntelligence.Models.Session", b =>
+                {
+                    b.HasOne("TennisIntelligence.Models.ExternalWorkout", "ExternalWorkout")
+                        .WithMany()
+                        .HasForeignKey("ExternalWorkoutId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("ExternalWorkout");
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.DevelopmentGoal", b =>
