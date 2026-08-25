@@ -1,4 +1,5 @@
 using System.Text;
+using TennisIntelligence.Models;
 
 namespace TennisIntelligence.Services;
 
@@ -31,7 +32,9 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
             return Task.FromResult(sb.ToString());
         }
 
-        if (msg.Contains("mental") || msg.Contains("confident") || msg.Contains("frustrated") || msg.Contains("choke") || msg.Contains("pressure"))
+        if (msg.Contains("brief") && msg.Contains("tip"))
+            BuildBriefTip(sb, context);
+        else if (msg.Contains("mental") || msg.Contains("confident") || msg.Contains("frustrated") || msg.Contains("choke") || msg.Contains("pressure"))
             BuildMentalAnalysis(sb, context);
         else if (msg.Contains("style") || msg.Contains("tactic") || msg.Contains("aggressive") || msg.Contains("defensive"))
             BuildTacticalAnalysis(sb, context);
@@ -170,11 +173,13 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
     {
         sb.AppendLine("### 🎯 Focus Suggestion for Next Session");
         sb.AppendLine();
+        var gaveAdvice = AppendGoalFocus(sb, ctx);
 
         if (ctx.TrainingLoad is not null)
         {
             AppendNextSessionAdvice(sb, ctx);
             sb.AppendLine();
+            gaveAdvice = true;
         }
 
         var topBreakdown = ctx.BreakdownAreaCounts.OrderByDescending(x => x.Value).FirstOrDefault();
@@ -182,6 +187,7 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
         {
             sb.AppendLine($"Your **{topBreakdown.Key}** has been breaking down most frequently ({topBreakdown.Value} times). I'd recommend making that your primary focus.");
             sb.AppendLine();
+            gaveAdvice = true;
         }
 
         var topReason = ctx.BreakdownReasonCounts.OrderByDescending(x => x.Value).FirstOrDefault();
@@ -189,6 +195,7 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
         {
             sb.AppendLine($"The most common reason is **{topReason.Key}** — keep that in mind during play.");
             sb.AppendLine();
+            gaveAdvice = true;
         }
 
         if (ctx.FocusTotalCount > 0)
@@ -198,7 +205,11 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
                 sb.AppendLine("💡 Your focus achievement rate is below 50%. Try setting a smaller, more specific focus goal next time.");
             else
                 sb.AppendLine($"✅ Great job — you're achieving your focus goals {pct}% of the time!");
+            gaveAdvice = true;
         }
+
+        if (!gaveAdvice)
+            sb.AppendLine("Pick one observable cue for the session, such as recovering to ready position after every shot, and score yourself on it afterwards.");
     }
 
     private static void BuildDrillSuggestions(StringBuilder sb, SessionContext ctx)
@@ -206,7 +217,24 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
         sb.AppendLine("### 🏋️ Drill Suggestions Based on Your Data");
         sb.AppendLine();
 
-        var areas = ctx.BreakdownAreaCounts.OrderByDescending(x => x.Value).Take(3);
+        var areas = ctx.BreakdownAreaCounts.OrderByDescending(x => x.Value).Take(3).ToList();
+        if (areas.Count == 0)
+        {
+            var goal = SelectPriorityGoal(ctx);
+            if (goal is not null)
+            {
+                sb.AppendLine($"**{goal.Name}**");
+                sb.AppendLine("- Choose one repeatable cue for the goal.");
+                sb.AppendLine("- Run 3 sets of 10 focused repetitions and record how many met the cue.");
+                sb.AppendLine("- Finish with 10 points or a pressure game where the same cue still applies.");
+            }
+            else
+            {
+                sb.AppendLine("Log one breakdown area after your next session and I can build drills around what actually failed.");
+            }
+            return;
+        }
+
         foreach (var (area, count) in areas)
         {
             sb.AppendLine($"**{area}** (broke down {count} time(s)):");
@@ -241,11 +269,20 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
     {
         sb.AppendLine("### 💪 Pain & Injury Analysis");
         sb.AppendLine();
-        sb.AppendLine($"- Average elbow pain: **{ctx.AvgElbowPain:F1}/10**");
-        sb.AppendLine($"- Average shoulder tightness: **{ctx.AvgShoulderTightness:F1}/10**");
+
+        if (ctx.ElbowPainSampleCount == 0 && ctx.ShoulderTightnessSampleCount == 0)
+        {
+            sb.AppendLine("No pain or tightness data has been tracked, so I won't guess how your body feels.");
+            return;
+        }
+
+        if (ctx.ElbowPainSampleCount > 0)
+            sb.AppendLine($"- Average elbow pain: **{ctx.AvgElbowPain:F1}/10**");
+        if (ctx.ShoulderTightnessSampleCount > 0)
+            sb.AppendLine($"- Average shoulder tightness: **{ctx.AvgShoulderTightness:F1}/10**");
         sb.AppendLine();
 
-        if (ctx.AvgElbowPain >= 5)
+        if (ctx.ElbowPainSampleCount > 0 && ctx.AvgElbowPain >= 5)
         {
             sb.AppendLine("⚠️ **Your elbow pain is elevated.** Consider:");
             sb.AppendLine("- Using a vibration dampener on your racket");
@@ -255,7 +292,7 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
             sb.AppendLine();
         }
 
-        if (ctx.AvgShoulderTightness >= 5)
+        if (ctx.ShoulderTightnessSampleCount > 0 && ctx.AvgShoulderTightness >= 5)
         {
             sb.AppendLine("⚠️ **Your shoulder tightness is elevated.** Consider:");
             sb.AppendLine("- Shoulder warm-up with resistance bands before play");
@@ -264,17 +301,26 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
             sb.AppendLine();
         }
 
-        if (ctx.AvgElbowPain < 3 && ctx.AvgShoulderTightness < 3)
+        if ((ctx.ElbowPainSampleCount == 0 || ctx.AvgElbowPain < 3)
+            && (ctx.ShoulderTightnessSampleCount == 0 || ctx.AvgShoulderTightness < 3))
             sb.AppendLine("✅ Your pain levels look good! Keep up the warm-up routine.");
 
         if (ctx.RecentSessions.Count >= 2)
         {
             var latest = ctx.RecentSessions[0];
             var previous = ctx.RecentSessions[1];
-            if (latest.ElbowPain > previous.ElbowPain + 2)
+            if (latest.ElbowPain.HasValue
+                && previous.ElbowPain.HasValue
+                && latest.ElbowPain > previous.ElbowPain + 2)
+            {
                 sb.AppendLine($"\n📈 **Warning**: Elbow pain jumped from {previous.ElbowPain} to {latest.ElbowPain} in your last session. Consider a rest day.");
-            if (latest.ShoulderTightness > previous.ShoulderTightness + 2)
+            }
+            if (latest.ShoulderTightness.HasValue
+                && previous.ShoulderTightness.HasValue
+                && latest.ShoulderTightness > previous.ShoulderTightness + 2)
+            {
                 sb.AppendLine($"\n📈 **Warning**: Shoulder tightness jumped from {previous.ShoulderTightness} to {latest.ShoulderTightness}. Take it easy on serves.");
+            }
         }
     }
 
@@ -284,8 +330,10 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
         sb.AppendLine();
         sb.AppendLine($"- **{ctx.TotalSessions}** sessions logged");
         sb.AppendLine($"- Average energy: **{ctx.AvgEnergy:F1}/10**");
-        sb.AppendLine($"- Average elbow pain: **{ctx.AvgElbowPain:F1}/10**");
-        sb.AppendLine($"- Average shoulder tightness: **{ctx.AvgShoulderTightness:F1}/10**");
+        if (ctx.ElbowPainSampleCount > 0)
+            sb.AppendLine($"- Average elbow pain: **{ctx.AvgElbowPain:F1}/10**");
+        if (ctx.ShoulderTightnessSampleCount > 0)
+            sb.AppendLine($"- Average shoulder tightness: **{ctx.AvgShoulderTightness:F1}/10**");
         sb.AppendLine();
 
         if (ctx.BreakdownAreaCounts.Count > 0)
@@ -307,6 +355,18 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
             AppendLoadReadout(sb, ctx);
         }
 
+        if (ctx.ActiveGoals.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("**Active goals:**");
+            foreach (var goal in ctx.ActiveGoals.Take(3))
+            {
+                var latest = goal.Last5Feelings.LastOrDefault();
+                var feeling = latest is null ? "not checked in yet" : $"{GoalFeelings.ToEmoji(latest)} {latest.ToLowerInvariant()} last time";
+                sb.AppendLine($"- {goal.Name}: {feeling}");
+            }
+        }
+
         var latestWearableDay = ctx.RecentWearableDays.FirstOrDefault();
         if (latestWearableDay?.SleepDurationMinutes is int sleepMinutes)
         {
@@ -318,6 +378,60 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
         if (latestWearableDay?.HeartRateVariabilityRmssdMs is decimal hrv)
             sb.AppendLine($"Latest HRV: **{hrv:F1} ms** — compare this with your own multi-day baseline rather than a population target.");
     }
+
+    private static bool AppendGoalFocus(StringBuilder sb, SessionContext ctx)
+    {
+        var goal = SelectPriorityGoal(ctx);
+        if (goal is null) return false;
+
+        var latest = goal.Last5Feelings.LastOrDefault();
+        sb.AppendLine($"Make **{goal.Name}** your main theme.");
+        sb.AppendLine(latest switch
+        {
+            GoalFeelings.Struggled => "It felt difficult last time, so shrink it to one cue and use slow, repeatable reps before adding pressure.",
+            GoalFeelings.Clicked => "It clicked last time; pressure-test it in live points while keeping the same cue.",
+            GoalFeelings.Okay => "It was stable but not automatic. Repeat the same cue, then finish with a scored drill.",
+            _ => "Choose one observable cue before you start, then rate how it felt immediately afterwards."
+        });
+        sb.AppendLine();
+        return true;
+    }
+
+    private static void BuildBriefTip(StringBuilder sb, SessionContext ctx)
+    {
+        var goal = SelectPriorityGoal(ctx);
+        if (goal is not null)
+        {
+            var latest = goal.Last5Feelings.LastOrDefault();
+            sb.Append($"Next session, make **{goal.Name}** your one cue. ");
+            sb.Append(latest switch
+            {
+                GoalFeelings.Struggled => "Start with slow repetitions, then add pressure only when the cue stays stable.",
+                GoalFeelings.Clicked => "Test it in live points and check that the same cue survives under pressure.",
+                GoalFeelings.Okay => "Repeat it in a scored drill so it becomes reliable rather than occasional.",
+                _ => "Define what success looks like before you play, then check in immediately afterwards."
+            });
+            return;
+        }
+
+        var breakdown = ctx.BreakdownAreaCounts
+            .OrderByDescending(entry => entry.Value)
+            .Select(entry => entry.Key)
+            .FirstOrDefault();
+        if (breakdown is not null)
+        {
+            sb.Append($"Make **{breakdown}** your only technical focus next time. Pick one observable cue and score it after the session.");
+            return;
+        }
+
+        sb.Append("Choose one observable cue before your next session, then add a short note about what changed when it worked.");
+    }
+
+    private static GoalSummary? SelectPriorityGoal(SessionContext ctx) =>
+        ctx.ActiveGoals
+            .OrderByDescending(goal => goal.Last5Feelings.LastOrDefault() == GoalFeelings.Struggled)
+            .ThenBy(goal => goal.TotalCheckIns)
+            .FirstOrDefault();
 
     private static void BuildMentalAnalysis(StringBuilder sb, SessionContext ctx)
     {

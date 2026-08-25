@@ -22,6 +22,34 @@ namespace TennisIntelligence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("TennisIntelligence.Models.CoachChatEntry", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(16000)
+                        .HasColumnType("character varying(16000)");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTimeOffset>("Timestamp")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Timestamp");
+
+                    b.ToTable("CoachChatEntries", (string)null);
+                });
+
             modelBuilder.Entity("TennisIntelligence.Models.DevelopmentGoal", b =>
                 {
                     b.Property<int>("Id")
@@ -59,7 +87,7 @@ namespace TennisIntelligence.Migrations
 
                     b.HasIndex("Status");
 
-                    b.ToTable("DevelopmentGoals");
+                    b.ToTable("DevelopmentGoals", (string)null);
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.ExternalBodyMeasurement", b =>
@@ -114,7 +142,7 @@ namespace TennisIntelligence.Migrations
                     b.HasIndex("Source", "SourceRecordId")
                         .IsUnique();
 
-                    b.ToTable("ExternalBodyMeasurements");
+                    b.ToTable("ExternalBodyMeasurements", (string)null);
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.ExternalDailySummary", b =>
@@ -195,7 +223,7 @@ namespace TennisIntelligence.Migrations
                     b.HasIndex("Source", "SummaryDate")
                         .IsUnique();
 
-                    b.ToTable("ExternalDailySummaries");
+                    b.ToTable("ExternalDailySummaries", (string)null);
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.ExternalWorkout", b =>
@@ -274,7 +302,7 @@ namespace TennisIntelligence.Migrations
                     b.HasIndex("Source", "SourceRecordId")
                         .IsUnique();
 
-                    b.ToTable("ExternalWorkouts");
+                    b.ToTable("ExternalWorkouts", (string)null);
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.GoalCheckIn", b =>
@@ -307,7 +335,7 @@ namespace TennisIntelligence.Migrations
                     b.HasIndex("GoalId", "SessionId")
                         .IsUnique();
 
-                    b.ToTable("GoalCheckIns");
+                    b.ToTable("GoalCheckIns", (string)null);
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.ImportBatch", b =>
@@ -365,7 +393,7 @@ namespace TennisIntelligence.Migrations
 
                     b.HasIndex("ImportedAt");
 
-                    b.ToTable("ImportBatches");
+                    b.ToTable("ImportBatches", (string)null);
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.InteractionLog", b =>
@@ -399,7 +427,7 @@ namespace TennisIntelligence.Migrations
 
                     b.HasIndex("Action", "Timestamp");
 
-                    b.ToTable("InteractionLogs");
+                    b.ToTable("InteractionLogs", (string)null);
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.Session", b =>
@@ -489,7 +517,7 @@ namespace TennisIntelligence.Migrations
                         .IsUnique()
                         .HasFilter("\"ExternalWorkoutId\" IS NOT NULL");
 
-                    b.ToTable("Sessions");
+                    b.ToTable("Sessions", (string)null);
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.ExternalBodyMeasurement", b =>

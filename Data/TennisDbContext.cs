@@ -15,6 +15,7 @@ public sealed class TennisDbContext : DbContext
     public DbSet<ExternalWorkout> ExternalWorkouts => Set<ExternalWorkout>();
     public DbSet<ExternalDailySummary> ExternalDailySummaries => Set<ExternalDailySummary>();
     public DbSet<ExternalBodyMeasurement> ExternalBodyMeasurements => Set<ExternalBodyMeasurement>();
+    public DbSet<CoachChatEntry> CoachChatEntries => Set<CoachChatEntry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -119,6 +120,12 @@ public sealed class TennisDbContext : DbContext
                   .WithMany()
                   .HasForeignKey(e => e.LastImportBatchId)
                   .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<CoachChatEntry>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.Timestamp);
         });
     }
 }

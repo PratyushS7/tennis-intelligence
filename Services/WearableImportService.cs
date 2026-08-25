@@ -358,12 +358,18 @@ public sealed class WearableImportService
 
         if (package.Workouts is null)
             throw new WearableImportValidationException("Workouts must be a JSON array.");
+        if (package.Workouts.Any(workout => workout is null))
+            throw new WearableImportValidationException("Workouts cannot contain null records.");
 
         if (package.DailySummaries is null)
             throw new WearableImportValidationException("DailySummaries must be a JSON array.");
+        if (package.DailySummaries.Any(summary => summary is null))
+            throw new WearableImportValidationException("DailySummaries cannot contain null records.");
 
         if (package.BodyMeasurements is null)
             throw new WearableImportValidationException("BodyMeasurements must be a JSON array.");
+        if (package.BodyMeasurements.Any(measurement => measurement is null))
+            throw new WearableImportValidationException("BodyMeasurements cannot contain null records.");
 
         var recordCount = package.Workouts.Count
             + package.DailySummaries.Count
@@ -420,11 +426,15 @@ public sealed class WearableImportService
         if (workout.MinHeartRateBpm > workout.AverageHeartRateBpm)
             return $"{recordId}: MinHeartRateBpm cannot exceed AverageHeartRateBpm.";
 
+        if (workout.HeartRateSamples is null)
+            return $"{recordId}: HeartRateSamples must be a JSON array.";
+
         if (workout.HeartRateSamples.Count > 10_000)
             return $"{recordId}: HeartRateSamples cannot contain more than 10,000 samples.";
 
         if (workout.HeartRateSamples.Any(sample =>
-                sample.Time < workout.StartedAt
+                sample is null
+                || sample.Time < workout.StartedAt
                 || sample.Time > workout.EndedAt
                 || sample.BeatsPerMinute is < 1 or > 300))
         {

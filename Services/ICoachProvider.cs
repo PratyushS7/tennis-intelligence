@@ -6,6 +6,8 @@ public class SessionContext
     public double AvgEnergy { get; set; }
     public double AvgElbowPain { get; set; }
     public double AvgShoulderTightness { get; set; }
+    public int ElbowPainSampleCount { get; set; }
+    public int ShoulderTightnessSampleCount { get; set; }
     public Dictionary<string, int> BreakdownAreaCounts { get; set; } = [];
     public Dictionary<string, int> BreakdownReasonCounts { get; set; } = [];
     public int FocusAchievedCount { get; set; }
@@ -113,8 +115,8 @@ public class SessionSummary
     public DateTime Date { get; set; }
     public int DurationMinutes { get; set; }
     public int EnergyLevel { get; set; }
-    public int ElbowPain { get; set; }
-    public int ShoulderTightness { get; set; }
+    public int? ElbowPain { get; set; }
+    public int? ShoulderTightness { get; set; }
     public string BreakdownAreas { get; set; } = "";
     public string BreakdownReasons { get; set; } = "";
     public string? FocusArea { get; set; }
@@ -135,7 +137,15 @@ public class ChatMessage
 {
     public string Role { get; set; } = "user"; // "user" or "assistant"
     public string Content { get; set; } = "";
-    public DateTime Timestamp { get; set; } = DateTime.UtcNow;
+    public DateTimeOffset Timestamp { get; set; } = DateTimeOffset.UtcNow;
+}
+
+public sealed class CoachProviderException : Exception
+{
+    public CoachProviderException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
 }
 
 public interface ICoachProvider

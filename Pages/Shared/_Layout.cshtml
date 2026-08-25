@@ -9,14 +9,44 @@
     <link rel="manifest" href="/manifest.json" />
     <meta name="theme-color" content="#198754" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Tennis" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+
+    <script>
+        (function () {
+            try {
+                var timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+                if (!timeZone) return;
+
+                var name = 'TennisTimeZone';
+                var encoded = encodeURIComponent(timeZone);
+                var current = document.cookie.split('; ').find(function (item) {
+                    return item.startsWith(name + '=');
+                });
+
+                if (current !== name + '=' + encoded) {
+                    document.cookie = name + '=' + encoded +
+                        '; path=/; max-age=31536000; SameSite=Strict' +
+                        (location.protocol === 'https:' ? '; Secure' : '');
+                    if (!sessionStorage.getItem('tennis-time-zone-synced')) {
+                        sessionStorage.setItem('tennis-time-zone-synced', '1');
+                        location.reload();
+                    }
+                } else {
+                    sessionStorage.removeItem('tennis-time-zone-synced');
+                }
+            } catch {
+            }
+        })();
+    </script>
 
     <script type="importmap"></script>
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/TennisIntelligence.styles.css" asp-append-version="true" />
+    <script src="~/js/site.js" asp-append-version="true"></script>
 </head>
 <body>
     <!-- Top nav (visible on desktop, hidden on mobile) -->
@@ -117,7 +147,6 @@
 
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="~/js/site.js" asp-append-version="true"></script>
 
     <!-- Register Service Worker -->
     <script>

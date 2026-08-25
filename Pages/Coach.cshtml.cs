@@ -1,6 +1,8 @@
-using System.Text.Json;
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
+using TennisIntelligence.Data;
 using TennisIntelligence.Models;
 using TennisIntelligence.Services;
 
@@ -10,82 +12,130 @@ public sealed class CoachModel : PageModel
 {
     private readonly CoachService _coach;
     private readonly InteractionService _interaction;
+    private readonly TennisDbContext _db;
+    private readonly TimeProvider _timeProvider;
     private const string ChatHistoryKey = "CoachChatHistory";
+    private const int MaxChatHistoryMessages = 20;
+    private const int MaxUserMessageLength = 2_000;
 
-    public CoachModel(CoachService coach, InteractionService interaction)
+    public CoachModel(
+        CoachService coach,
+        InteractionService interaction,
+        TennisDbContext db,
+        TimeProvider timeProvider)
     {
         _coach = coach;
         _interaction = interaction;
+        _db = db;
+        _timeProvider = timeProvider;
     }
 
     [BindProperty]
+    [StringLength(MaxUserMessageLength, ErrorMessage = "Messages must be 2,000 characters or fewer.")]
     public string? UserMessage { get; set; }
+
+    [BindProperty(SupportsGet = true)]
+    public string? Prompt { get; set; }
 
     public List<ChatMessage> ChatHistory { get; set; } = [];
     public string ProviderName => _coach.ActiveProviderName;
 
-    public void OnGet()
+    public async Task OnGetAsync(CancellationToken ct)
     {
-        ChatHistory = LoadChatHistory();
+        ChatHistory = await LoadChatHistoryAsync(ct);
+        if (!string.IsNullOrWhiteSpace(Prompt) && Prompt.Length <= MaxUserMessageLength)
+            UserMessage = Prompt;
     }
 
     public async Task<IActionResult> OnPostAsync(CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(UserMessage))
+        ChatHistory = await LoadChatHistoryAsync(ct);
+        if (!ModelState.IsValid || string.IsNullOrWhiteSpace(UserMessage))
             return Page();
 
-        ChatHistory = LoadChatHistory();
         var response = await _coach.AskCoachAsync(UserMessage, ChatHistory, ct);
 
-        ChatHistory.Add(new ChatMessage { Role = "user", Content = UserMessage });
-        ChatHistory.Add(new ChatMessage { Role = "assistant", Content = response });
-        SaveChatHistory(ChatHistory);
+        await SaveExchangeAsync(UserMessage, response, ct);
 
         await _interaction.LogAsync(PageNames.Coach, InteractionActions.CoachAsked);
-
-        UserMessage = null;
-        return Page();
+        return RedirectToPage();
     }
 
     public async Task<IActionResult> OnPostQuickAsync(string prompt, CancellationToken ct)
     {
+        if (string.IsNullOrWhiteSpace(prompt) || prompt.Length > MaxUserMessageLength)
+            return BadRequest();
+
         UserMessage = prompt;
-        ChatHistory = LoadChatHistory();
+        ChatHistory = await LoadChatHistoryAsync(ct);
         var response = await _coach.AskCoachAsync(prompt, ChatHistory, ct);
 
-        ChatHistory.Add(new ChatMessage { Role = "user", Content = prompt });
-        ChatHistory.Add(new ChatMessage { Role = "assistant", Content = response });
-        SaveChatHistory(ChatHistory);
+        await SaveExchangeAsync(prompt, response, ct);
 
         await _interaction.LogAsync(PageNames.Coach, InteractionActions.QuickPromptUsed, prompt);
-
-        UserMessage = null;
-        return Page();
+        return RedirectToPage();
     }
 
-    public async Task<IActionResult> OnPostClearAsync()
+    public async Task<IActionResult> OnPostClearAsync(CancellationToken ct)
     {
         TempData.Remove(ChatHistoryKey);
+        await _db.CoachChatEntries.ExecuteDeleteAsync(ct);
         ChatHistory = [];
         await _interaction.LogAsync(PageNames.Coach, InteractionActions.ChatCleared);
-        return Page();
+        return RedirectToPage();
     }
 
-    private List<ChatMessage> LoadChatHistory()
+    private async Task<List<ChatMessage>> LoadChatHistoryAsync(CancellationToken ct)
     {
-        if (TempData.Peek(ChatHistoryKey) is string json)
-        {
-            return JsonSerializer.Deserialize<List<ChatMessage>>(json) ?? [];
-        }
-        return [];
+        // Remove chat data written by older builds through cookie-backed TempData.
+        TempData.Remove(ChatHistoryKey);
+
+        var entries = await _db.CoachChatEntries
+            .AsNoTracking()
+            .OrderByDescending(entry => entry.Id)
+            .Take(MaxChatHistoryMessages)
+            .OrderBy(entry => entry.Id)
+            .ToListAsync(ct);
+
+        return entries
+            .Select(entry => new ChatMessage
+            {
+                Role = entry.Role,
+                Content = entry.Content,
+                Timestamp = entry.Timestamp
+            })
+            .ToList();
     }
 
-    private void SaveChatHistory(List<ChatMessage> history)
+    private async Task SaveExchangeAsync(
+        string userMessage,
+        string assistantMessage,
+        CancellationToken ct)
     {
-        // Keep last 20 messages (10 exchanges) to avoid TempData bloat
-        if (history.Count > 20)
-            history = history.Skip(history.Count - 20).ToList();
+        var timestamp = _timeProvider.GetUtcNow();
+        _db.CoachChatEntries.AddRange(
+            new CoachChatEntry
+            {
+                Role = "user",
+                Content = userMessage,
+                Timestamp = timestamp
+            },
+            new CoachChatEntry
+            {
+                Role = "assistant",
+                Content = assistantMessage,
+                Timestamp = timestamp
+            });
+        await _db.SaveChangesAsync(ct);
 
-        TempData[ChatHistoryKey] = JsonSerializer.Serialize(history);
+        var expiredIds = await _db.CoachChatEntries
+            .OrderByDescending(entry => entry.Id)
+            .Skip(MaxChatHistoryMessages)
+            .Select(entry => entry.Id)
+            .ToListAsync(ct);
+        if (expiredIds.Count > 0)
+            await _db.CoachChatEntries
+                .Where(entry => expiredIds.Contains(entry.Id))
+                .ExecuteDeleteAsync(ct);
     }
 }

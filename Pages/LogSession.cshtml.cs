@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
@@ -13,16 +14,27 @@ public sealed class LogSessionModel : PageModel
     private readonly TennisDbContext _db;
     private readonly CoachService _coach;
     private readonly InteractionService _interaction;
+    private readonly UserTimeZone _userTimeZone;
 
-    public LogSessionModel(TennisDbContext db, CoachService coach, InteractionService interaction)
+    public LogSessionModel(
+        TennisDbContext db,
+        CoachService coach,
+        InteractionService interaction,
+        UserTimeZone userTimeZone)
     {
         _db = db;
         _coach = coach;
         _interaction = interaction;
+        _userTimeZone = userTimeZone;
     }
 
     [BindProperty]
-    public Session Session { get; set; } = new() { Date = DateTime.UtcNow.Date, EnergyLevel = 5 };
+    public Session Session { get; set; } = new()
+    {
+        DurationMinutes = 60,
+        EnergyBefore = "Normal",
+        EnergyLevel = 5
+    };
 
     [BindProperty]
     public List<string> SelectedBreakdownAreas { get; set; } = [];
@@ -50,6 +62,8 @@ public sealed class LogSessionModel : PageModel
 
     public async Task OnGetAsync()
     {
+        Session.Date = _userTimeZone.Today(Request);
+
         ActiveGoals = await _db.DevelopmentGoals
             .Where(g => g.Status == GoalStatuses.Active)
             .OrderBy(g => g.CreatedAt)
@@ -75,47 +89,45 @@ public sealed class LogSessionModel : PageModel
         if (!ModelState.IsValid)
             return Page();
 
-        Session.BreakdownAreas = string.Join(",", SelectedBreakdownAreas);
-        Session.BreakdownReasons = string.Join(",", SelectedBreakdownReasons);
+        Session.BreakdownAreas = string.Join(
+            ",",
+            SelectedBreakdownAreas
+                .Where(SessionVocabulary.IsKnownBreakdownArea)
+                .Distinct(StringComparer.OrdinalIgnoreCase));
+        Session.BreakdownReasons = string.Join(
+            ",",
+            SelectedBreakdownReasons
+                .Where(SessionVocabulary.IsKnownBreakdownReason)
+                .Distinct(StringComparer.OrdinalIgnoreCase));
         Session.SessionType ??= "Practice";
         Session.FocusArea ??= string.Empty;
         Session.Notes ??= string.Empty;
         Session.Date = DateTime.SpecifyKind(Session.Date, DateTimeKind.Utc);
         Session.CreatedAt = DateTime.UtcNow;
 
-        _db.Sessions.Add(Session);
-        await _db.SaveChangesAsync(ct);
-
-        // Prefetch active goal IDs once to avoid N+1 queries
         var activeGoalIds = await _db.DevelopmentGoals
             .Where(g => g.Status == GoalStatuses.Active)
             .Select(g => g.Id)
             .ToHashSetAsync(ct);
 
-        // Save goal check-ins (only for goals that were worked on)
         var checkInCount = 0;
-        foreach (var input in GoalCheckIns)
+        foreach (var input in GoalCheckIns
+            .Where(input => input.WorkedOnIt && activeGoalIds.Contains(input.GoalId))
+            .DistinctBy(input => input.GoalId))
         {
-            if (!input.WorkedOnIt)
-                continue;
-
-            if (!activeGoalIds.Contains(input.GoalId))
-                continue;
-
             var feeling = input.HowItFelt != null && GoalFeelings.All.Contains(input.HowItFelt) ? input.HowItFelt : GoalFeelings.Okay;
 
-            _db.GoalCheckIns.Add(new GoalCheckIn
+            Session.GoalCheckIns.Add(new GoalCheckIn
             {
                 GoalId = input.GoalId,
-                SessionId = Session.Id,
                 HowItFelt = feeling,
                 Note = string.IsNullOrWhiteSpace(input.Note) ? null : input.Note.Trim()
             });
             checkInCount++;
         }
 
-        if (checkInCount > 0)
-            await _db.SaveChangesAsync(ct);
+        _db.Sessions.Add(Session);
+        await _db.SaveChangesAsync(ct);
 
         await _interaction.LogAsync(PageNames.LogSession, InteractionActions.SessionLogged,
             checkInCount > 0 ? $"goals:{checkInCount}" : null);
@@ -156,5 +168,7 @@ public sealed class GoalCheckInInput
     public string? GoalName { get; set; }
     public bool WorkedOnIt { get; set; }
     public string? HowItFelt { get; set; }
+
+    [StringLength(200)]
     public string? Note { get; set; }
 }

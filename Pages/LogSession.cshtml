@@ -15,6 +15,11 @@
     </div>
 }
 
+@if (!ViewData.ModelState.IsValid)
+{
+    <div asp-validation-summary="All" class="alert alert-danger"></div>
+}
+
 @if (TempData["ShowInsight"] != null)
 {
     <div class="card shadow-sm mb-3 border-success" id="insightCard">
@@ -33,9 +38,14 @@
         fetch('/LogSession?handler=Insight')
             .then(r => r.json())
             .then(data => {
-                document.getElementById('insightBody').innerHTML =
-                    '<div>' + data.tip.replace(/\n/g, '<br>') + '</div>' +
-                    '<a href="/Coach" class="btn btn-outline-success btn-sm mt-2">🤖 Ask more from AI Coach</a>';
+                var body = document.getElementById('insightBody');
+                var tip = document.createElement('div');
+                renderSafeCoachText(tip, data.tip);
+                var link = document.createElement('a');
+                link.href = '/Coach';
+                link.className = 'btn btn-outline-success btn-sm mt-2';
+                link.textContent = '🤖 Ask more from AI Coach';
+                body.replaceChildren(tip, link);
             })
             .catch(() => {
                 document.getElementById('insightBody').innerHTML =
@@ -60,8 +70,9 @@
 
         <!-- Session Rating -->
         <div class="col-12">
-            <label class="form-label fw-bold">How was the session?</label>
-            <input type="hidden" name="Session.SessionRating" id="sessionRatingInput" value="0" />
+            <label class="form-label fw-bold">
+                How was the session? <span class="text-muted fw-normal">(optional)</span>
+            </label>
             <div class="d-flex flex-wrap gap-2">
                 @{
                     var emojis = new[] { "😫", "😕", "😐", "🙂", "🔥" };
@@ -69,8 +80,8 @@
                     {
                         var val = i + 1;
                         var ratingId = "rating_" + val;
-                        <input class="btn-check" type="radio" name="ratingSelect" value="@val" id="@ratingId" autocomplete="off"
-                               onchange="document.getElementById('sessionRatingInput').value=this.value" />
+                        <input class="btn-check" type="radio" name="Session.SessionRating" value="@val" id="@ratingId"
+                               checked="@(Model.Session.SessionRating == val)" autocomplete="off" />
                         <label class="btn btn-outline-secondary btn-sm rounded-pill fs-5" for="@ratingId">@emojis[i]</label>
                     }
                 }
@@ -129,6 +140,7 @@
                 {
                     var eid = "eb_" + e.Item2;
                     <input class="btn-check" type="radio" name="Session.EnergyBefore" value="@e.Item2" id="@eid" autocomplete="off"
+                           checked="@(Model.Session.EnergyBefore == e.Item2)"
                            onchange="document.getElementById('energyLevelInput').value={'Fresh':'8','Normal':'5','Tired':'3'}[this.value]||'5'" />
                     <label class="btn btn-outline-success btn-sm rounded-pill" for="@eid">@e.Item1</label>
                 }
@@ -326,14 +338,30 @@
                     <!-- Body Detail -->
                     <div class="row g-3">
                         <div class="col-12">
-                            <label class="form-label fw-bold">💪 Elbow Pain: <span id="elbowVal">1</span>/10</label>
-                            <input type="range" asp-for="Session.ElbowPain" class="form-range" min="1" max="10"
-                                   oninput="document.getElementById('elbowVal').textContent=this.value" />
+                            <div class="form-check form-switch mb-1">
+                                <input class="form-check-input" type="checkbox" id="trackElbowPain"
+                                       checked="@Model.Session.ElbowPain.HasValue"
+                                       onchange="toggleOptionalRange(this, 'elbowPainInput', 'elbowVal')" />
+                                <label class="form-check-label fw-bold" for="trackElbowPain">Track elbow pain</label>
+                            </div>
+                            <label class="form-label">💪 Elbow Pain: <span id="elbowVal">@(Model.Session.ElbowPain.HasValue ? $"{Model.Session.ElbowPain}/10" : "Not tracked")</span></label>
+                            <input type="range" name="Session.ElbowPain" id="elbowPainInput" class="form-range"
+                                   min="1" max="10" value="@(Model.Session.ElbowPain ?? 1)"
+                                   disabled="@(!Model.Session.ElbowPain.HasValue)"
+                                   oninput="document.getElementById('elbowVal').textContent=this.value + '/10'" />
                         </div>
                         <div class="col-12">
-                            <label class="form-label fw-bold">🦴 Shoulder Tightness: <span id="shoulderVal">1</span>/10</label>
-                            <input type="range" asp-for="Session.ShoulderTightness" class="form-range" min="1" max="10"
-                                   oninput="document.getElementById('shoulderVal').textContent=this.value" />
+                            <div class="form-check form-switch mb-1">
+                                <input class="form-check-input" type="checkbox" id="trackShoulderTightness"
+                                       checked="@Model.Session.ShoulderTightness.HasValue"
+                                       onchange="toggleOptionalRange(this, 'shoulderTightnessInput', 'shoulderVal')" />
+                                <label class="form-check-label fw-bold" for="trackShoulderTightness">Track shoulder tightness</label>
+                            </div>
+                            <label class="form-label">🦴 Shoulder Tightness: <span id="shoulderVal">@(Model.Session.ShoulderTightness.HasValue ? $"{Model.Session.ShoulderTightness}/10" : "Not tracked")</span></label>
+                            <input type="range" name="Session.ShoulderTightness" id="shoulderTightnessInput" class="form-range"
+                                   min="1" max="10" value="@(Model.Session.ShoulderTightness ?? 1)"
+                                   disabled="@(!Model.Session.ShoulderTightness.HasValue)"
+                                   oninput="document.getElementById('shoulderVal').textContent=this.value + '/10'" />
                         </div>
                     </div>
                 </div>
@@ -358,5 +386,12 @@
             details.style.display = 'none';
             card.classList.remove('border-success');
         }
+    }
+
+    function toggleOptionalRange(checkbox, rangeId, valueId) {
+        var range = document.getElementById(rangeId);
+        range.disabled = !checkbox.checked;
+        document.getElementById(valueId).textContent =
+            checkbox.checked ? range.value + '/10' : 'Not tracked';
     }
 </script>

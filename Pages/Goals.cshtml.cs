@@ -108,6 +108,28 @@ public sealed class GoalsModel : PageModel
             .Select(g => g.Name)
             .ToListAsync(ct);
 
+        if (sessionCount == 0)
+        {
+            var candidates = new[]
+            {
+                ("Build a reliable second serve", "Fundamentals", "Reduce double faults by using the same relaxed toss and swing every time."),
+                ("Recover after every shot", "Fundamentals", "Return to a balanced ready position so the next ball does not rush you."),
+                ("Use a between-point reset", "Mental", "Build one breath-and-cue routine that keeps mistakes from carrying into the next point.")
+            };
+            var suggestions = candidates
+                .Where(candidate => !activeGoals.Contains(candidate.Item1, StringComparer.OrdinalIgnoreCase))
+                .Take(3)
+                .Select(candidate => $"- {candidate.Item1} — {candidate.Item2} — {candidate.Item3}")
+                .ToList();
+
+            return new JsonResult(new
+            {
+                suggestions = suggestions.Count > 0
+                    ? string.Join(Environment.NewLine, suggestions)
+                    : "Your current goals already cover the strongest starting points. Log a few sessions and come back for personalized suggestions."
+            });
+        }
+
         var prompt = "Based on my session history, suggest 2-3 new development goals I should work on. " +
             "For each suggestion, give: the goal name, the category (Technique/Tactical/Mental/Fitness/Fundamentals), " +
             "and a one-sentence reason why this would help me improve. " +
@@ -115,9 +137,6 @@ public sealed class GoalsModel : PageModel
 
         if (activeGoals.Count > 0)
             prompt += $" My current active goals are: {string.Join(", ", activeGoals)}. Don't suggest duplicates.";
-
-        if (sessionCount == 0)
-            prompt += " I haven't logged any sessions yet, so suggest common beginner development goals.";
 
         try
         {

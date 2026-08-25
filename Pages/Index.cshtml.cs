@@ -11,11 +11,16 @@ public sealed class IndexModel : PageModel
 {
     private readonly TennisDbContext _db;
     private readonly InteractionService _interaction;
+    private readonly UserTimeZone _userTimeZone;
 
-    public IndexModel(TennisDbContext db, InteractionService interaction)
+    public IndexModel(
+        TennisDbContext db,
+        InteractionService interaction,
+        UserTimeZone userTimeZone)
     {
         _db = db;
         _interaction = interaction;
+        _userTimeZone = userTimeZone;
     }
 
     public Session? RecentSession { get; set; }
@@ -72,15 +77,15 @@ public sealed class IndexModel : PageModel
         RecentSessions = sessions.Take(5).ToList();
 
         // Days since last session
-        var utcToday = DateTime.UtcNow.Date;
-        DaysSinceLastSession = (utcToday - RecentSession.Date.Date).Days;
+        var today = _userTimeZone.Today(Request);
+        DaysSinceLastSession = Math.Max(0, (today - RecentSession.Date.Date).Days);
 
         // This week count
-        var weekStart = utcToday.AddDays(-(int)utcToday.DayOfWeek);
+        var weekStart = today.AddDays(-(int)today.DayOfWeek);
         ThisWeekCount = sessions.Count(s => s.Date.Date >= weekStart);
 
         // Current streak
-        CurrentStreak = CalculateStreak(sessions, utcToday);
+        CurrentStreak = CalculateStreak(sessions, today);
 
         // Averages
         AvgEnergy = sessions.Average(s => s.EnergyLevel);
@@ -218,16 +223,20 @@ public sealed class IndexModel : PageModel
 
     public async Task<IActionResult> OnPostQuickLogAsync()
     {
-        var utcToday = DateTime.UtcNow.Date;
+        var today = _userTimeZone.Today(Request);
         var session = new Session
         {
-            Date = utcToday,
-            DurationMinutes = QuickDuration > 0 ? QuickDuration : 60,
+            Date = DateTime.SpecifyKind(today, DateTimeKind.Utc),
+            DurationMinutes = QuickDuration is >= 1 and <= 600 ? QuickDuration : 60,
             EnergyLevel = 5,
             EnergyBefore = QuickEnergyBefore ?? "Normal",
             SessionRating = QuickRating is >= 1 and <= 5 ? QuickRating : null,
             SessionType = "Practice",
-            BreakdownAreas = string.Join(",", QuickBreakdowns),
+            BreakdownAreas = string.Join(
+                ",",
+                QuickBreakdowns
+                    .Where(SessionVocabulary.IsKnownBreakdownArea)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)),
             BreakdownReasons = string.Empty,
             FocusArea = string.Empty,
             Notes = string.Empty,
@@ -271,18 +280,18 @@ public sealed class IndexModel : PageModel
         var strugglingGoal = goals.FirstOrDefault(g =>
             g.Last5Emojis.Count > 0 && g.Last5Emojis.Last() == GoalFeelings.ToEmoji(GoalFeelings.Struggled));
         if (strugglingGoal != null)
-            return $"💡 Your **{strugglingGoal.Name}** felt tough last time. Try focusing on just that one thing today — keep it simple.";
+            return $"💡 Your {strugglingGoal.Name} felt tough last time. Try focusing on just that one thing today — keep it simple.";
 
         // Find goal with most momentum (clicking)
         var clickingGoal = goals.FirstOrDefault(g =>
             g.Last5Emojis.Count >= 2 && g.Last5Emojis.TakeLast(2).All(e => e == GoalFeelings.ToEmoji(GoalFeelings.Clicked)));
         if (clickingGoal != null)
-            return $"🔥 **{clickingGoal.Name}** has been clicking! Keep the momentum — maybe push it in a match situation today.";
+            return $"🔥 {clickingGoal.Name} has been clicking! Keep the momentum — maybe push it in a match situation today.";
 
         // Suggest focus on newest goal with no check-ins
         var newGoal = goals.FirstOrDefault(g => g.TotalCheckIns == 0);
         if (newGoal != null)
-            return $"🎯 You added **{newGoal.Name}** but haven't checked in yet. Make it your focus today!";
+            return $"🎯 You added {newGoal.Name} but haven't checked in yet. Make it your focus today!";
 
         // Default: pick the top breakdown area
         if (sessions.Count > 0)
@@ -295,7 +304,7 @@ public sealed class IndexModel : PageModel
                 .Select(g => g.Key)
                 .FirstOrDefault();
             if (topBreakdown != null)
-                return $"💡 **{topBreakdown}** has been breaking down recently. Spend 10 minutes warming it up before you play.";
+                return $"💡 {topBreakdown} has been breaking down recently. Spend 10 minutes warming it up before you play.";
         }
 
         return goals.Count > 0

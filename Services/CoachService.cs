@@ -23,14 +23,8 @@ public sealed class CoachService
         _logger = logger;
     }
 
-    public string ActiveProviderName
-    {
-        get
-        {
-            try { return _ollama.IsAvailable ? _ollama.ProviderName : _ruleBased.ProviderName; }
-            catch { return _ruleBased.ProviderName; }
-        }
-    }
+    public string ActiveProviderName =>
+        _ollama.IsAvailable ? _ollama.ProviderName : _ruleBased.ProviderName;
 
     public async Task<string> AskCoachAsync(string userMessage, CancellationToken ct = default)
         => await AskCoachAsync(userMessage, [], ct);
@@ -44,7 +38,7 @@ public sealed class CoachService
         {
             return await provider.GetCoachingAsync(userMessage, context, conversationHistory, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (CoachProviderException ex) when (provider == _ollama)
         {
             _logger.LogWarning(ex, "Primary coach provider {Provider} failed, falling back to rule-based", provider.ProviderName);
             return await _ruleBased.GetCoachingAsync(userMessage, context, conversationHistory, ct);
@@ -72,6 +66,8 @@ public sealed class CoachService
             AvgEnergy = sessions.Average(s => s.EnergyLevel),
             AvgElbowPain = sessions.Where(s => s.ElbowPain.HasValue).Select(s => (double)s.ElbowPain!.Value).DefaultIfEmpty(0).Average(),
             AvgShoulderTightness = sessions.Where(s => s.ShoulderTightness.HasValue).Select(s => (double)s.ShoulderTightness!.Value).DefaultIfEmpty(0).Average(),
+            ElbowPainSampleCount = sessions.Count(s => s.ElbowPain.HasValue),
+            ShoulderTightnessSampleCount = sessions.Count(s => s.ShoulderTightness.HasValue)
         };
 
         // Focus stats
@@ -126,8 +122,8 @@ public sealed class CoachService
             Date = s.Date,
             DurationMinutes = s.DurationMinutes,
             EnergyLevel = s.EnergyLevel,
-            ElbowPain = s.ElbowPain ?? 0,
-            ShoulderTightness = s.ShoulderTightness ?? 0,
+            ElbowPain = s.ElbowPain,
+            ShoulderTightness = s.ShoulderTightness,
             BreakdownAreas = s.BreakdownAreas,
             BreakdownReasons = s.BreakdownReasons,
             FocusArea = s.FocusArea,

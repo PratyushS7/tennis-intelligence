@@ -20,4 +20,7 @@ public static class SessionVocabulary
 
     public static bool IsKnownBreakdownArea(string value) =>
         BreakdownAreas.Contains(value, StringComparer.OrdinalIgnoreCase);
+
+    public static bool IsKnownBreakdownReason(string value) =>
+        BreakdownReasons.Contains(value, StringComparer.OrdinalIgnoreCase);
 }

@@ -1,5 +1,6 @@
 @page
 @model TennisIntelligence.Pages.HistoryModel
+@using TennisIntelligence.Models
 @{
     ViewData["Title"] = "Session History";
 
@@ -34,7 +35,10 @@ else
 {
     <div class="d-flex align-items-center gap-3 mt-2 mb-2">
         <p class="text-muted mb-0">@Model.Sessions.Count session(s) recorded</p>
-        <button class="btn btn-sm btn-outline-secondary" onclick="toggleBodyData()" id="bodyDataToggle">🩺 Show Body Data</button>
+        @if (Model.Sessions.Any(session => session.ElbowPain.HasValue || session.ShoulderTightness.HasValue))
+        {
+            <button class="btn btn-sm btn-outline-secondary" onclick="toggleBodyData()" id="bodyDataToggle">🩺 Show Body Data</button>
+        }
     </div>
 
     <div class="table-responsive d-none d-md-block">
@@ -49,6 +53,7 @@ else
                     <th class="body-data-col" style="display:none;">🦴 Shoulder</th>
                     <th>Breakdowns</th>
                     <th>🎯 Focus</th>
+                    <th>Reflection</th>
                     <th></th>
                 </tr>
             </thead>
@@ -113,6 +118,31 @@ else
                                 <span class="text-muted">—</span>
                             }
                         </td>
+                        <td style="min-width: 220px;">
+                            @if (s.GoalCheckIns.Count > 0)
+                            {
+                                @foreach (var checkIn in s.GoalCheckIns)
+                                {
+                                    <div class="small">
+                                        <a asp-page="/GoalDetail" asp-route-id="@checkIn.GoalId" class="text-decoration-none">
+                                            @GoalFeelings.ToEmoji(checkIn.HowItFelt) @checkIn.Goal.Name
+                                        </a>
+                                        @if (!string.IsNullOrWhiteSpace(checkIn.Note))
+                                        {
+                                            <span class="text-muted">— @checkIn.Note</span>
+                                        }
+                                    </div>
+                                }
+                            }
+                            @if (!string.IsNullOrWhiteSpace(s.Notes))
+                            {
+                                <div class="small text-muted mt-1">📝 @s.Notes</div>
+                            }
+                            @if (s.GoalCheckIns.Count == 0 && string.IsNullOrWhiteSpace(s.Notes))
+                            {
+                                <span class="text-muted">—</span>
+                            }
+                        </td>
                         <td>
                             <form method="post" asp-page-handler="Delete" asp-route-id="@s.Id"
                                   onsubmit="return confirm('Delete this session?')">
@@ -163,6 +193,27 @@ else
                             @if (s.FocusAchieved == true) { <span>✅</span> }
                             else if (s.FocusAchieved == false) { <span>❌</span> }
                         </div>
+                    }
+                    @if (s.GoalCheckIns.Count > 0)
+                    {
+                        <div class="mt-2">
+                            @foreach (var checkIn in s.GoalCheckIns)
+                            {
+                                <div class="small">
+                                    <a asp-page="/GoalDetail" asp-route-id="@checkIn.GoalId" class="text-decoration-none">
+                                        @GoalFeelings.ToEmoji(checkIn.HowItFelt) @checkIn.Goal.Name
+                                    </a>
+                                    @if (!string.IsNullOrWhiteSpace(checkIn.Note))
+                                    {
+                                        <span class="text-muted">— @checkIn.Note</span>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(s.Notes))
+                    {
+                        <div class="mt-1 small text-muted">📝 @s.Notes</div>
                     }
                     <div class="mt-2 text-end">
                         <form method="post" asp-page-handler="Delete" asp-route-id="@s.Id"

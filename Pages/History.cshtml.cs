@@ -23,6 +23,8 @@ public sealed class HistoryModel : PageModel
     public async Task OnGetAsync()
     {
         Sessions = await _db.Sessions
+            .Include(session => session.GoalCheckIns)
+                .ThenInclude(checkIn => checkIn.Goal)
             .OrderByDescending(s => s.Date)
             .ToListAsync();
     }

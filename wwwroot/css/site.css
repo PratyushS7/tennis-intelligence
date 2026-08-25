@@ -67,7 +67,7 @@ body {
 /* Add bottom padding on mobile so content doesn't hide behind nav */
 @media (max-width: 767.98px) {
   .mb-mobile-nav {
-    padding-bottom: 72px;
+    padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
   .mobile-container {
@@ -148,12 +148,9 @@ body {
 
 /* ===== General Styles ===== */
 
-/* Hide table on small screens (existing) */
+/* Desktop-only companion views use Bootstrap display utilities. */
 @media (min-width: 768px) {
   .d-md-none { display: none !important; }
-}
-@media (max-width: 767.98px) {
-  .table-responsive { display: none !important; }
 }
 
 /* Slider styling */

@@ -1,16 +1,20 @@
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Caching.Memory;
 using TennisIntelligence.Models;
 
 namespace TennisIntelligence.Services;
 
 public sealed class OllamaCoachProvider : ICoachProvider
 {
+    private static readonly TimeSpan AvailabilityTimeout = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
+    private const string AvailabilityCacheKey = "ollama:availability";
+
     private readonly HttpClient _http;
+    private readonly IMemoryCache _cache;
     private readonly string _model;
     private readonly string _baseUrl;
-    private bool? _cachedAvailability;
-    private DateTime _lastCheck = DateTime.MinValue;
 
     public string ProviderName => $"Ollama ({_model})";
 
@@ -19,30 +23,48 @@ public sealed class OllamaCoachProvider : ICoachProvider
         get
         {
             // Cache availability for 60 seconds
-            if (_cachedAvailability.HasValue && (DateTime.UtcNow - _lastCheck).TotalSeconds < 60)
-                return _cachedAvailability.Value;
+            if (_cache.TryGetValue(AvailabilityCacheKey, out bool available))
+                return available;
 
-            // Don't block — just try a synchronous TCP connect
+            if (!Uri.TryCreate(_baseUrl, UriKind.Absolute, out var uri))
+            {
+                MarkUnavailable();
+                return false;
+            }
+
             try
             {
                 using var tcp = new System.Net.Sockets.TcpClient();
-                var uri = new Uri(_baseUrl);
-                tcp.Connect(uri.Host, uri.Port);
-                _cachedAvailability = true;
+                using var timeout = new CancellationTokenSource(AvailabilityTimeout);
+                tcp.ConnectAsync(uri.Host, uri.Port, timeout.Token)
+                    .AsTask()
+                    .GetAwaiter()
+                    .GetResult();
+                SetAvailability(tcp.Connected);
             }
-            catch { _cachedAvailability = false; }
+            catch (System.Net.Sockets.SocketException)
+            {
+                MarkUnavailable();
+            }
+            catch (OperationCanceledException)
+            {
+                MarkUnavailable();
+            }
 
-            _lastCheck = DateTime.UtcNow;
-            return _cachedAvailability.Value;
+            return _cache.TryGetValue(AvailabilityCacheKey, out available) && available;
         }
     }
 
-    public OllamaCoachProvider(HttpClient http, IConfiguration config)
+    public OllamaCoachProvider(
+        HttpClient http,
+        IConfiguration config,
+        IMemoryCache cache)
     {
         _http = http;
+        _cache = cache;
         _baseUrl = config["Coach:Ollama:BaseUrl"] ?? "http://localhost:11434";
         _model = config["Coach:Ollama:Model"] ?? "llama3.2";
-        _http.Timeout = TimeSpan.FromMinutes(3);
+        _http.Timeout = Timeout.InfiniteTimeSpan;
     }
 
     public async Task<string> GetCoachingAsync(string userMessage, SessionContext context, CancellationToken ct = default)
@@ -72,14 +94,69 @@ public sealed class OllamaCoachProvider : ICoachProvider
             options = new { temperature = 0.7, num_predict = 512 }
         };
 
-        var json = JsonSerializer.Serialize(request);
-        var content = new StringContent(json, Encoding.UTF8, "application/json");
-        var response = await _http.PostAsync($"{_baseUrl}/api/chat", content, ct);
-        response.EnsureSuccessStatusCode();
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(RequestTimeout);
 
-        var responseBody = await response.Content.ReadAsStringAsync(ct);
-        using var doc = JsonDocument.Parse(responseBody);
-        return doc.RootElement.GetProperty("message").GetProperty("content").GetString() ?? "No response from AI.";
+            var json = JsonSerializer.Serialize(request);
+            using var content = new StringContent(json, Encoding.UTF8, "application/json");
+            using var response = await _http.PostAsync(
+                $"{_baseUrl}/api/chat",
+                content,
+                timeout.Token);
+            response.EnsureSuccessStatusCode();
+
+            var responseBody = await response.Content.ReadAsStringAsync(timeout.Token);
+            using var doc = JsonDocument.Parse(responseBody);
+            return doc.RootElement
+                .GetProperty("message")
+                .GetProperty("content")
+                .GetString()
+                ?? "No response from AI.";
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            MarkUnavailable();
+            throw new CoachProviderException("Ollama did not respond within 30 seconds.", ex);
+        }
+        catch (HttpRequestException ex)
+        {
+            MarkUnavailable();
+            throw new CoachProviderException("Ollama could not complete the request.", ex);
+        }
+        catch (JsonException ex)
+        {
+            MarkUnavailable();
+            throw new CoachProviderException("Ollama returned an invalid response.", ex);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            MarkUnavailable();
+            throw new CoachProviderException("Ollama returned an incomplete response.", ex);
+        }
+        catch (InvalidOperationException ex)
+        {
+            MarkUnavailable();
+            throw new CoachProviderException("Ollama returned an unexpected response shape.", ex);
+        }
+    }
+
+    private void MarkUnavailable()
+    {
+        SetAvailability(false);
+    }
+
+    private void SetAvailability(bool available)
+    {
+        _cache.Set(
+            AvailabilityCacheKey,
+            available,
+            new MemoryCacheEntryOptions
+            {
+                AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1),
+                Size = 1
+            });
     }
 
     private static readonly string[] RatingEmojis = ["", "😫", "😕", "😐", "🙂", "🔥"];
@@ -98,8 +175,10 @@ public sealed class OllamaCoachProvider : ICoachProvider
         sb.AppendLine("## Player Data Summary");
         sb.AppendLine($"- Total sessions logged: {ctx.TotalSessions}");
         sb.AppendLine($"- Average energy level: {ctx.AvgEnergy:F1}/10");
-        sb.AppendLine($"- Average elbow pain: {ctx.AvgElbowPain:F1}/10");
-        sb.AppendLine($"- Average shoulder tightness: {ctx.AvgShoulderTightness:F1}/10");
+        if (ctx.ElbowPainSampleCount > 0)
+            sb.AppendLine($"- Average elbow pain: {ctx.AvgElbowPain:F1}/10 across {ctx.ElbowPainSampleCount} session(s)");
+        if (ctx.ShoulderTightnessSampleCount > 0)
+            sb.AppendLine($"- Average shoulder tightness: {ctx.AvgShoulderTightness:F1}/10 across {ctx.ShoulderTightnessSampleCount} session(s)");
 
         if (ctx.FocusTotalCount > 0)
         {

@@ -10,11 +10,16 @@ public sealed class InsightsModel : PageModel
 {
     private readonly TennisDbContext _db;
     private readonly TrainingLoadService _trainingLoad;
+    private readonly UserTimeZone _userTimeZone;
 
-    public InsightsModel(TennisDbContext db, TrainingLoadService trainingLoad)
+    public InsightsModel(
+        TennisDbContext db,
+        TrainingLoadService trainingLoad,
+        UserTimeZone userTimeZone)
     {
         _db = db;
         _trainingLoad = trainingLoad;
+        _userTimeZone = userTimeZone;
     }
 
     /// <summary>Wearable-derived picture, which unlike the manual log needs nothing entered by hand.</summary>
@@ -24,6 +29,7 @@ public sealed class InsightsModel : PageModel
     public double AverageEnergy { get; set; }
     public double AverageElbowPain { get; set; }
     public double AverageShoulderTightness { get; set; }
+    public bool HasBodyData { get; set; }
     public int TotalMinutes { get; set; }
 
     public int FocusTotal { get; set; }
@@ -49,6 +55,7 @@ public sealed class InsightsModel : PageModel
         if (TotalSessions == 0) return;
 
         AverageEnergy = sessions.Average(s => s.EnergyLevel);
+        HasBodyData = sessions.Any(s => s.ElbowPain.HasValue || s.ShoulderTightness.HasValue);
         AverageElbowPain = sessions.Where(s => s.ElbowPain.HasValue).Select(s => (double)s.ElbowPain!.Value).DefaultIfEmpty(0).Average();
         AverageShoulderTightness = sessions.Where(s => s.ShoulderTightness.HasValue).Select(s => (double)s.ShoulderTightness!.Value).DefaultIfEmpty(0).Average();
         TotalMinutes = sessions.Sum(s => s.DurationMinutes);
@@ -76,7 +83,8 @@ public sealed class InsightsModel : PageModel
             .ToDictionary(g => g.Key, g => g.Count());
 
         // Weekly summaries (last 4 weeks)
-        var fourWeeksAgo = DateTime.UtcNow.Date.AddDays(-28);
+        var today = _userTimeZone.Today(Request);
+        var fourWeeksAgo = today.AddDays(-28);
         WeeklySummaries = sessions
             .Where(s => s.Date >= fourWeeksAgo)
             .GroupBy(s => StartOfWeek(s.Date))
@@ -104,19 +112,21 @@ public sealed class InsightsModel : PageModel
 
         // Streak calculations
         var sortedDates = sessions.Select(s => s.Date.Date).Distinct().OrderBy(d => d).ToList();
-        var utcToday = DateTime.UtcNow.Date;
-        CurrentStreak = CalculateCurrentStreak(sortedDates, utcToday);
+        CurrentStreak = CalculateCurrentStreak(sortedDates, today);
         LongestStreak = CalculateLongestStreak(sortedDates);
     }
 
     private static string ComputeBestSessionFactors(List<Session> best, List<Session> all)
     {
-        if (best.Count == 0) return "Not enough rated sessions yet.";
+        if (best.Count < 2)
+            return "Log at least two highly rated sessions to reveal a reliable pattern.";
 
         var factors = new List<string>();
 
         var avgEnergy = best.Average(s => s.EnergyLevel);
-        factors.Add($"High energy (avg {avgEnergy:F1})");
+        var overallEnergy = all.Average(s => s.EnergyLevel);
+        if (avgEnergy >= overallEnergy + 0.5)
+            factors.Add($"higher energy ({avgEnergy:F1}/10 vs {overallEnergy:F1}/10 overall)");
 
         // Find breakdown areas that appear across all sessions but NOT in best sessions
         var allAreas = all.SelectMany(s => s.BreakdownAreaList).Select(a => a.Trim())
@@ -127,7 +137,9 @@ public sealed class InsightsModel : PageModel
         if (absentAreas.Count > 0)
             factors.Add($"no {string.Join(", ", absentAreas.Take(3))} breakdowns");
 
-        return string.Join(", ", factors);
+        return factors.Count > 0
+            ? string.Join(", ", factors)
+            : "No clear shared pattern yet. Keep rating sessions and adding short notes.";
     }
 
     /// <summary>Consecutive play days from today, allowing a 1-day gap.</summary>

@@ -71,6 +71,8 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 
 builder.Services.AddScoped<InteractionService>();
 builder.Services.AddScoped<InteractionLoggingFilter>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<UserTimeZone>();
 builder.Services.AddHostedService<KeepAliveService>();
 
 var app = builder.Build();
@@ -95,6 +97,22 @@ if (!app.Environment.IsDevelopment())
 app.UseForwardedHeaders();
 app.UseRouting();
 app.UseAuthentication();
+app.Use(async (context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        if (context.User.Identity?.IsAuthenticated == true
+            && context.Response.ContentType?.StartsWith("text/html", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            context.Response.Headers.CacheControl = "no-store, no-cache";
+            context.Response.Headers.Pragma = "no-cache";
+        }
+
+        return Task.CompletedTask;
+    });
+
+    await next();
+});
 app.UseAuthorization();
 
 app.MapStaticAssets();

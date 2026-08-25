@@ -152,7 +152,8 @@ else
                         }
 
                         <!-- Actions -->
-                        <div class="d-flex gap-2">
+                        <div class="d-flex flex-wrap gap-2">
+                            <a asp-page="/LogSession" class="btn btn-success btn-sm">📝 Log session</a>
                             <a asp-page="/GoalDetail" asp-route-id="@goal.Id" class="btn btn-outline-primary btn-sm">📊 Details</a>
                             <form method="post" asp-page-handler="Complete" asp-route-id="@goal.Id" class="d-inline"
                                   onsubmit="return confirm('Mark this goal as completed?')">
@@ -231,8 +232,8 @@ else
         fetch('/Goals?handler=Suggest')
             .then(r => r.json())
             .then(data => {
-                content.innerHTML = '<div class="small">' +
-                    data.suggestions.replace(/\n/g, '<br>') + '</div>';
+                content.className = 'card-body py-2 small';
+                renderSafeCoachText(content, data.suggestions);
                 btn.disabled = false;
                 btn.innerHTML = '🤖 AI Suggest';
             })

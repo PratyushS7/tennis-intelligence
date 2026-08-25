@@ -56,6 +56,9 @@
         opacity: 0.6;
         margin-top: 0.25rem;
     }
+    .message-content {
+        white-space: pre-wrap;
+    }
     .chat-empty {
         display: flex;
         flex-direction: column;
@@ -132,12 +135,12 @@
                         @if (msg.Role == "assistant")
                         {
                             <div class="bubble-label">🤖 Coach</div>
-                            @Html.Raw(msg.Content.Replace("\n", "<br />"))
+                            <div class="message-content coach-markdown">@msg.Content</div>
                         }
                         else
                         {
                             <div class="bubble-label">You</div>
-                            @msg.Content
+                            <div class="message-content">@msg.Content</div>
                         }
                         <div class="chat-timestamp">@msg.Timestamp.ToLocalTime().ToString("h:mm tt")</div>
                     </div>
@@ -157,17 +160,21 @@
     <!-- Chat Input -->
     <form method="post" class="chat-input-area" onsubmit="showLoading()">
         <input type="text" asp-for="UserMessage" class="form-control"
-               placeholder="Ask your coach anything..." autocomplete="off" />
+               placeholder="Ask your coach anything..." autocomplete="off" maxlength="2000" />
         <button type="submit" class="btn btn-success px-4">
             Send 🎾
         </button>
     </form>
+    <span asp-validation-for="UserMessage" class="text-danger small"></span>
 </div>
 
 <script>
     // Auto-scroll to bottom of chat
     (function() {
         var chat = document.getElementById('chatMessages');
+        document.querySelectorAll('.coach-markdown').forEach(function (message) {
+            renderSafeCoachText(message, message.textContent);
+        });
         if (chat) chat.scrollTop = chat.scrollHeight;
     })();
 
