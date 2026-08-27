@@ -49,6 +49,7 @@ public static class ConnectorEndpoints
             async (
                 HttpRequest request,
                 TrainingLoadService trainingLoad,
+                ActivityGuidanceService activityGuidance,
                 IOptions<ConnectorOptions> connectorOptions,
                 CancellationToken cancellationToken) =>
             {
@@ -56,9 +57,16 @@ public static class ConnectorEndpoints
 
                 var report = await trainingLoad.GetReportAsync(cancellationToken);
                 var lines = TrainingLoadNarrative.Describe(report);
+                var activity = await activityGuidance.GetAsync(cancellationToken);
 
                 // The server renders the sentences so the wording can improve without a new APK.
-                return Results.Ok(new ConnectorTrainingLoadResponse(lines.Count > 0, lines));
+                return Results.Ok(new ConnectorTrainingLoadResponse(
+                    lines.Count > 0,
+                    lines,
+                    new ConnectorActivityGuidanceResponse(
+                        activity.HasData,
+                        activity.Headline,
+                        activity.Lines)));
             })
             .WithName("GetConnectorTrainingLoad");
 
@@ -158,6 +166,13 @@ public sealed record ConnectorSyncResponse(
 /// <summary>The training picture as ready-to-display sentences, for the phone to show after a sync.</summary>
 public sealed record ConnectorTrainingLoadResponse(
     bool HasData,
+    IReadOnlyList<string> Lines,
+    ConnectorActivityGuidanceResponse Activity);
+
+/// <summary>Step-based activity context that avoids presenting a medical readiness score.</summary>
+public sealed record ConnectorActivityGuidanceResponse(
+    bool HasData,
+    string Headline,
     IReadOnlyList<string> Lines);
 
 /// <summary>A session the watch recorded that has not been described yet, if there is one.</summary>

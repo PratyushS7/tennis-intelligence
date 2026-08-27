@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UserSecretsId>01653194-80c4-448d-aaf6-c49508104dfc</UserSecretsId>
+    <DefaultItemExcludes>$(DefaultItemExcludes);TennisIntelligence.Tests\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>

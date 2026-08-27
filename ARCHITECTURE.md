@@ -108,6 +108,7 @@ Services
   │   ├── BuildContextAsync() — builds SessionContext with goals + usage data
   │   ├── OllamaCoachProvider — LLM-based coaching (llama3.2)
   │   └── RuleBasedCoachProvider — pattern-based fallback
+  ├── ActivityGuidanceService — compares recent steps with the earlier activity baseline
   └── InteractionService — tracks app usage for feedback loop
 
 Filters
