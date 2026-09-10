@@ -107,6 +107,37 @@ Binding to `0.0.0.0` allows a physical phone on the same network to connect. The
 
 Open `AndroidConnector` in Android Studio, grant the requested Health Connect permissions, and enter this computer's LAN URL plus the configured connector key. See `AndroidConnector/README.md` for full setup details.
 
+#### Session feedback
+
+The phone's **Log a past session** action lists finished, unlogged tennis workouts, including
+those older than the seven-day automatic reminder window. Syncing a workout does not save feedback;
+the user must submit the separate session form.
+
+All feedback routes require the same `X-Connector-Key`:
+
+| Route | Purpose |
+|---|---|
+| `GET /api/connectors/pending-log` | Newest unlogged tennis workout from the past seven days |
+| `GET /api/connectors/session-log-options?offset=0` | Historical options, 20 per page, with nullable `nextOffset` |
+| `POST /api/connectors/session-log` | Save rating, breakdown areas, and focus for a workout |
+
+Options are ordered by workout start time and then id, both descending. Restart pagination after
+saving or syncing because the unlogged set may have changed. A successful save returns `sessionId`;
+resubmitting a logged workout returns HTTP 409 with its existing `sessionId` instead of duplicating it.
+The reminder cutoff does not prevent manual saves. Failed requests must be shown as errors, not
+as an empty list or a successful save.
+
+The connector route tests use an isolated in-memory database by default:
+
+```powershell
+dotnet test .\TennisIntelligence.Tests\TennisIntelligence.Tests.csproj --filter SessionLogEndpointTests
+```
+
+Set `TENNIS_TEST_POSTGRES` to a local PostgreSQL connection to also exercise the import transaction
+and concurrent-save unique constraint. The fixture accepts only loopback hosts, creates a randomly
+named test database per case, and deletes it afterwards; it never uses the configured application
+database. The PostgreSQL role needs permission to create databases.
+
 ### Durable cloud database and backups
 
 Production uses a Neon PostgreSQL connection supplied through `DATABASE_URL`; no database

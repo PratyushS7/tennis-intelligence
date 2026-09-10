@@ -76,14 +76,40 @@ public static class ConnectorEndpoints
                 HttpRequest request,
                 SessionLogService sessionLog,
                 IOptions<ConnectorOptions> connectorOptions,
+                TimeProvider timeProvider,
                 CancellationToken cancellationToken) =>
             {
                 if (Reject(request, connectorOptions.Value) is IResult refusal) return refusal;
 
-                var pending = await sessionLog.GetPendingAsync(DateTimeOffset.UtcNow, cancellationToken);
+                var pending = await sessionLog.GetPendingAsync(timeProvider.GetUtcNow(), cancellationToken);
                 return Results.Ok(new ConnectorPendingLogResponse(pending is not null, pending));
             })
             .WithName("GetConnectorPendingLog");
+
+        endpoints.MapGet(
+            "/api/connectors/session-log-options",
+            async (
+                HttpRequest request,
+                int? offset,
+                SessionLogService sessionLog,
+                IOptions<ConnectorOptions> connectorOptions,
+                TimeProvider timeProvider,
+                ILogger<SessionLogService> logger,
+                CancellationToken cancellationToken) =>
+            {
+                if (offset is < 0)
+                {
+                    logger.LogWarning("Rejected session log options: negative offset. Trace {TraceId}.",
+                        request.HttpContext.TraceIdentifier);
+                    return Results.BadRequest(new { error = "Offset must be zero or greater." });
+                }
+                if (Reject(request, connectorOptions.Value) is IResult refusal) return refusal;
+
+                var page = await sessionLog.GetOptionsAsync(
+                    offset ?? 0, timeProvider.GetUtcNow(), cancellationToken);
+                return Results.Ok(page);
+            })
+            .WithName("GetConnectorSessionLogOptions");
 
         endpoints.MapPost(
             "/api/connectors/session-log",
@@ -92,25 +118,41 @@ public static class ConnectorEndpoints
                 SessionLogRequest body,
                 SessionLogService sessionLog,
                 IOptions<ConnectorOptions> connectorOptions,
+                TimeProvider timeProvider,
+                ILogger<SessionLogService> logger,
                 CancellationToken cancellationToken) =>
             {
+                if (SessionLogService.Validate(body) is { } invalid)
+                {
+                    logger.LogWarning("Rejected session log payload: {Outcome}. Trace {TraceId}.",
+                        invalid, request.HttpContext.TraceIdentifier);
+                    return SessionLogResponse(new SessionLogResult(invalid));
+                }
                 if (Reject(request, connectorOptions.Value) is IResult refusal) return refusal;
 
-                var result = await sessionLog.LogAsync(body, DateTimeOffset.UtcNow, cancellationToken);
-                return result.Outcome switch
-                {
-                    SessionLogOutcome.Created => Results.Ok(new { sessionId = result.SessionId }),
-                    SessionLogOutcome.AlreadyLogged => Results.Conflict(new { error = "That session has already been logged." }),
-                    SessionLogOutcome.InvalidRating => Results.BadRequest(new { error = "Rating must be between 1 and 5." }),
-                    SessionLogOutcome.WorkoutNotFound => Results.NotFound(new { error = "No tennis workout with that id." }),
-                    _ => Results.Problem("Unhandled session log outcome.")
-                };
+                var result = await sessionLog.LogAsync(body, timeProvider.GetUtcNow(), cancellationToken);
+                return SessionLogResponse(result);
             })
             .WithName("PostConnectorSessionLog")
             .DisableAntiforgery();
 
         return endpoints;
     }
+
+    /// <summary>Uses the same response contract for early validation and persisted feedback.</summary>
+    private static IResult SessionLogResponse(SessionLogResult result) => result.Outcome switch
+    {
+        SessionLogOutcome.Created => Results.Ok(new { sessionId = result.SessionId }),
+        SessionLogOutcome.AlreadyLogged => Results.Conflict(new
+        {
+            error = "That session has already been logged.",
+            sessionId = result.SessionId
+        }),
+        SessionLogOutcome.InvalidRating => Results.BadRequest(new { error = "Rating must be between 1 and 5." }),
+        SessionLogOutcome.InvalidWorkoutId => Results.BadRequest(new { error = "Workout id must be positive." }),
+        SessionLogOutcome.WorkoutNotFound => Results.NotFound(new { error = "No finished tennis workout with that id." }),
+        _ => Results.Problem("Unhandled session log outcome.")
+    };
 
     /// <summary>
     /// Rejects a request that is not from the paired device. Returns null when the caller may
@@ -120,6 +162,7 @@ public static class ConnectorEndpoints
     {
         if (string.IsNullOrWhiteSpace(options.ApiKey))
         {
+            LogAuthorizationRejection(request, "Connector disabled");
             return Results.Problem(
                 title: "Connector synchronization is disabled.",
                 detail: "Configure Connector:ApiKey before accepting device synchronization.",
@@ -129,10 +172,20 @@ public static class ConnectorEndpoints
         if (!request.Headers.TryGetValue(ConnectorOptions.ApiKeyHeader, out var suppliedKey)
             || !KeysMatch(options.ApiKey, suppliedKey.ToString()))
         {
+            LogAuthorizationRejection(request, "Missing or invalid connector key");
             return Results.Unauthorized();
         }
 
         return null;
+    }
+
+    /// <summary>Includes a trace identifier without exposing the connector key.</summary>
+    private static void LogAuthorizationRejection(HttpRequest request, string reason)
+    {
+        var logger = request.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+            .CreateLogger(nameof(ConnectorEndpoints));
+        logger.LogWarning("Rejected connector request: {Reason}. Trace {TraceId}.",
+            reason, request.HttpContext.TraceIdentifier);
     }
 
     private static bool KeysMatch(string expected, string supplied)

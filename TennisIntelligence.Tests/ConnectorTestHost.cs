@@ -1,0 +1,145 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Npgsql;
+using TennisIntelligence.Connectors;
+using TennisIntelligence.Data;
+using TennisIntelligence.Models;
+using TennisIntelligence.Services;
+
+namespace TennisIntelligence.Tests;
+
+/// <summary>Runs the production connector routes against an isolated database and loopback HTTP.</summary>
+internal sealed class ConnectorTestHost : IAsyncDisposable
+{
+    internal const string ApiKey = "connector-functional-test-key";
+    internal static readonly DateTimeOffset Now = new(2026, 9, 11, 0, 0, 0, TimeSpan.Zero);
+    internal const string PostgresEnvironmentVariable = "TENNIS_TEST_POSTGRES";
+    private readonly WebApplication _app;
+
+    /// <summary>Owns the test host and its HTTP client.</summary>
+    private ConnectorTestHost(WebApplication app, HttpClient client)
+    {
+        _app = app;
+        Client = client;
+    }
+
+    internal HttpClient Client { get; }
+    internal IServiceProvider Services => _app.Services;
+
+    /// <summary>Registers real services and prevents optional PostgreSQL tests from using a remote database.</summary>
+    internal static async Task<ConnectorTestHost> StartAsync(
+        string? configuredKey = ApiKey, SaveChangesInterceptor? interceptor = null)
+    {
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        var name = $"feedback_test_{Guid.NewGuid():N}";
+        var postgres = Environment.GetEnvironmentVariable(PostgresEnvironmentVariable);
+        string? connection = null;
+        if (!string.IsNullOrWhiteSpace(postgres))
+        {
+            var options = new NpgsqlConnectionStringBuilder(postgres);
+            if (options.Host is not ("127.0.0.1" or "localhost"))
+                throw new ArgumentException("Connector tests require a loopback PostgreSQL host.");
+            options.Database = name;
+            connection = options.ConnectionString;
+        }
+
+        builder.Services.AddDbContext<TennisDbContext>(options =>
+        {
+            if (connection is null) options.UseInMemoryDatabase(name);
+            else options.UseNpgsql(connection);
+            if (interceptor is not null) options.AddInterceptors(interceptor);
+        });
+        builder.Services.AddMemoryCache();
+        builder.Services.AddSingleton<TimeProvider>(new FixedClock());
+        builder.Services.AddScoped<TrainingLoadService>();
+        builder.Services.AddScoped<ActivityGuidanceService>();
+        builder.Services.AddScoped<SessionLogService>();
+        builder.Services.AddScoped<WearableImportService>();
+        builder.Services.Configure<ConnectorOptions>(options => options.ApiKey = configuredKey);
+
+        var app = builder.Build();
+        app.MapConnectorEndpoints();
+        try
+        {
+            using var scope = app.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<TennisDbContext>().Database.EnsureCreatedAsync();
+            await app.StartAsync();
+            var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()), Timeout = TimeSpan.FromSeconds(20) };
+            client.DefaultRequestHeaders.Add(ConnectorOptions.ApiKeyHeader, ApiKey);
+            return new ConnectorTestHost(app, client);
+        }
+        catch
+        {
+            await app.DisposeAsync();
+            throw;
+        }
+    }
+
+    /// <summary>Seeds only synthetic imported-workout records at the database boundary.</summary>
+    internal async Task SeedAsync(params ExternalWorkout[] workouts)
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
+        var batch = new ImportBatch
+        {
+            Source = "Test", FileName = "feedback-fixture.json", SchemaVersion = 2,
+            ExportedAt = Now, ImportedAt = Now, TotalRecords = workouts.Length
+        };
+        foreach (var workout in workouts) workout.LastImportBatch = batch;
+        db.ExternalWorkouts.AddRange(workouts);
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Creates a deterministic workout with no personal or sensor data.</summary>
+    internal static ExternalWorkout Workout(int id, int daysAgo = 1, string activity = "Tennis") => new()
+    {
+        Id = id,
+        Source = "Test",
+        SourceRecordId = $"fixture-{id}",
+        ActivityType = activity,
+        StartedAt = Now.AddDays(-daysAgo).AddHours(-2),
+        EndedAt = Now.AddDays(-daysAgo).AddHours(-1),
+        AverageHeartRateBpm = 130,
+        MaxHeartRateBpm = 160
+    };
+
+    /// <summary>Deletes only this host's randomly named test database and closes its listener.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        Client.Dispose();
+        await _app.StopAsync();
+        try
+        {
+            using var scope = Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<TennisDbContext>().Database.EnsureDeletedAsync();
+        }
+        finally
+        {
+            await _app.DisposeAsync();
+        }
+    }
+
+    /// <summary>Supplies the same operation timestamp to every request in a test.</summary>
+    private sealed class FixedClock : TimeProvider
+    {
+        /// <summary>Returns the fixed fixture time.</summary>
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+}
+
+/// <summary>Marks cases that need PostgreSQL transactions or unique constraints.</summary>
+public sealed class PostgresFactAttribute : FactAttribute
+{
+    /// <summary>Reports an explicit skip when the optional local database fixture is unavailable.</summary>
+    public PostgresFactAttribute()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ConnectorTestHost.PostgresEnvironmentVariable)))
+            Skip = "Set TENNIS_TEST_POSTGRES to an isolated loopback PostgreSQL instance.";
+    }
+}
