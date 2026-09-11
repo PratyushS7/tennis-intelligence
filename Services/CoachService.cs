@@ -63,7 +63,10 @@ public sealed class CoachService
         var ctx = new SessionContext
         {
             TotalSessions = sessions.Count,
-            AvgEnergy = sessions.Average(s => s.EnergyLevel),
+            AvgEnergy = sessions.Average(s => s.ReportedEnergyLevel),
+            EnergySampleCount = sessions.Count(s => s.ReportedEnergyLevel.HasValue),
+            UnverifiedEnergyCount = sessions.Count(s => s.HasUnverifiedEnergy),
+            UnverifiedSessionTypeCount = sessions.Count(s => s.HasUnverifiedSessionType),
             AvgElbowPain = sessions.Where(s => s.ElbowPain.HasValue).Select(s => (double)s.ElbowPain!.Value).DefaultIfEmpty(0).Average(),
             AvgShoulderTightness = sessions.Where(s => s.ShoulderTightness.HasValue).Select(s => (double)s.ShoulderTightness!.Value).DefaultIfEmpty(0).Average(),
             ElbowPainSampleCount = sessions.Count(s => s.ElbowPain.HasValue),
@@ -121,7 +124,8 @@ public sealed class CoachService
         {
             Date = s.Date,
             DurationMinutes = s.DurationMinutes,
-            EnergyLevel = s.EnergyLevel,
+            EnergyLevel = s.ReportedEnergyLevel,
+            EnergyLevelSource = s.HasUnverifiedEnergy ? SessionValueSource.Unverified : s.EnergyLevelSource,
             ElbowPain = s.ElbowPain,
             ShoulderTightness = s.ShoulderTightness,
             BreakdownAreas = s.BreakdownAreas,
@@ -130,7 +134,8 @@ public sealed class CoachService
             FocusAchieved = s.FocusAchieved,
             Notes = s.Notes,
             SessionRating = s.SessionRating,
-            SessionType = s.SessionType,
+            SessionType = s.ReportedSessionType,
+            SessionTypeSource = s.HasUnverifiedSessionType ? SessionValueSource.Unverified : s.SessionTypeSource,
             OpponentLevel = s.OpponentLevel,
             PlayStyle = s.PlayStyle,
             MentalState = s.MentalState,

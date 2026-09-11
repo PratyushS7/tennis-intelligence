@@ -5,6 +5,11 @@ namespace TennisIntelligence.Services;
 
 public sealed class RuleBasedCoachProvider : ICoachProvider
 {
+    private readonly TimeProvider _timeProvider;
+
+    /// <summary>Uses the shared clock when describing recent workouts.</summary>
+    public RuleBasedCoachProvider(TimeProvider timeProvider) => _timeProvider = timeProvider;
+
     public string ProviderName => "Rule-Based Coach";
     public bool IsAvailable => true;
 
@@ -13,17 +18,25 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
 
     public Task<string> GetCoachingAsync(string userMessage, SessionContext context, List<ChatMessage> conversationHistory, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
+        var now = _timeProvider.GetUtcNow();
         var sb = new StringBuilder();
         if (string.IsNullOrWhiteSpace(userMessage))
             return Task.FromResult("Please ask me a question about your tennis game!");
 
         var msg = userMessage.ToLowerInvariant();
 
+        if (msg.Contains("pain") || msg.Contains("injury") || msg.Contains("elbow") || msg.Contains("shoulder"))
+        {
+            BuildPainAnalysis(sb, context);
+            return Task.FromResult(sb.ToString());
+        }
+
         if (context.TotalSessions == 0)
         {
             if (context.HasWearableData)
             {
-                BuildWearableOnlyCoaching(sb, context, msg);
+                BuildWearableOnlyCoaching(sb, context, msg, now);
                 return Task.FromResult(sb.ToString());
             }
 
@@ -41,34 +54,20 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
         else if (msg.Contains("opponent") || msg.Contains("match") || msg.Contains("win") || msg.Contains("lose") || msg.Contains("record"))
             BuildOpponentAnalysis(sb, context);
         else if (msg.Contains("focus") || msg.Contains("next session") || msg.Contains("work on"))
-            BuildFocusSuggestion(sb, context);
+            BuildFocusSuggestion(sb, context, now);
         else if (msg.Contains("drill") || msg.Contains("exercise") || msg.Contains("practice"))
             BuildDrillSuggestions(sb, context);
-        else if (msg.Contains("pain") || msg.Contains("injury") || msg.Contains("elbow") || msg.Contains("shoulder"))
-            BuildPainAnalysis(sb, context);
         else if (msg.Contains("week") || msg.Contains("summary") || msg.Contains("review") || msg.Contains("analyze"))
             BuildWeeklySummary(sb, context);
         else
-            BuildGeneralCoaching(sb, context);
+            BuildGeneralCoaching(sb, context, now);
 
         return Task.FromResult(sb.ToString());
     }
 
-    private static void BuildWearableOnlyCoaching(StringBuilder sb, SessionContext ctx, string msg)
+    private static void BuildWearableOnlyCoaching(StringBuilder sb, SessionContext ctx, string msg, DateTimeOffset now)
     {
         var load = ctx.TrainingLoad;
-
-        if (msg.Contains("pain") || msg.Contains("injury") || msg.Contains("elbow") || msg.Contains("shoulder"))
-        {
-            sb.AppendLine("### 🩹 Pain and Injury");
-            sb.AppendLine();
-            sb.AppendLine("Your watch can't see pain, so I can only tell you what your body was asked to do.");
-            sb.AppendLine();
-            AppendLoadReadout(sb, ctx);
-            sb.AppendLine();
-            sb.AppendLine("If something is hurting, the load above is the context that matters: repeated hard sessions without an easy one between them is the usual culprit. Log the pain against a session and I can tie the two together.");
-            return;
-        }
 
         if (msg.Contains("mental") || msg.Contains("confident") || msg.Contains("frustrated") ||
             msg.Contains("style") || msg.Contains("tactic") || msg.Contains("opponent") || msg.Contains("match"))
@@ -86,7 +85,7 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
         {
             sb.AppendLine("### 🎯 What to do next");
             sb.AppendLine();
-            AppendNextSessionAdvice(sb, ctx);
+            AppendNextSessionAdvice(sb, ctx, now);
             sb.AppendLine();
             AppendLoadReadout(sb, ctx);
             return;
@@ -116,17 +115,17 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
             sb.AppendLine($"- {line}");
     }
 
-    private static void AppendNextSessionAdvice(StringBuilder sb, SessionContext ctx)
+    private static void AppendNextSessionAdvice(StringBuilder sb, SessionContext ctx, DateTimeOffset now)
     {
         var load = ctx.TrainingLoad;
         var lastHard = ctx.RecentWearableWorkouts.FirstOrDefault(w => w.Character == "Hard");
 
         if (lastHard is not null)
         {
-            var daysSince = (int)(DateTimeOffset.UtcNow - lastHard.StartedAt).TotalDays;
-            if (daysSince <= 1)
+            var daysSince = (int)(now - lastHard.StartedAt).TotalDays;
+            if (lastHard.StartedAt <= now && daysSince <= 1)
             {
-                sb.AppendLine($"Your last hard session was {(daysSince == 0 ? "today" : "yesterday")}. Keep the next one technical and low intensity — feeds, targets, serve rhythm.");
+                sb.AppendLine("The watch classified a workout in the past 48 hours as hard. That is a heart-rate estimate, not a readiness assessment. If you feel recovered and pain-free, an optional next session is easy target practice; rest or stop if fatigue or pain appears.");
                 return;
             }
         }
@@ -134,17 +133,17 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
         if (load is not null && load.TennisSessionsAnalysed > 0)
         {
             if (load.TennisZones.HardPct < 15)
-                sb.AppendLine("Your tennis has been sitting comfortably below threshold. Put one deliberately hard block in the next session — live points or a pressured drill — so there's something to adapt to.");
+                sb.AppendLine("Less than 15% of recorded tennis time was in the estimated high heart-rate zones. That does not establish how demanding the play was or whether you need harder training. If you feel well, optionally try a short target drill and note effort and accuracy.");
             else if (load.HardSessions >= 3 && load.LightSessions == 0)
-                sb.AppendLine("Everything recently has been hard with nothing easy between. Make the next session an easy one; you'll get more from the hard sessions that follow.");
+                sb.AppendLine("At least three analysed tennis sessions were classified as hard and none as light. Unrecorded activity and how you feel are unknown. Check fatigue and soreness before deciding whether to rest or keep the next session easy.");
             else if (load.MedianTennisDriftBpm is int drift && drift >= 5)
-                sb.AppendLine($"Your intensity mix is fine, so the limiter is endurance: your heart rate climbs about {drift} bpm in the final third of a session while the tennis stays the same. Play your last 20 minutes as if they were the first — and if you fall off there, that's the block to extend, not the one to cut short.");
+                sb.AppendLine($"The median heart-rate change from the middle to final third was +{drift} bpm. Pace, breaks, conditions and sensor readings can vary; this does not identify an endurance or technique limitation. If comfortable, optionally compare a short, easy target drill early and late, noting effort and accuracy. Do not extend the session to push through fatigue.");
             else
-                sb.AppendLine("Your intensity mix and late-session endurance both look sound. Nothing in the wearable data is holding you back right now, so the next gain is technical — and I'd need a logged session to see it.");
+                sb.AppendLine("The watch does not establish whether fitness or technique is limiting your play. For an optional next-session check, choose one comfortable drill, record accuracy and perceived effort, and stop if pain or fatigue develops.");
         }
         else
         {
-            sb.AppendLine("Not enough analysed tennis yet to call this. Wear the watch for a few sessions and I'll have something specific.");
+            sb.AppendLine("There is not enough analysed tennis to describe a heart-rate pattern. The watch alone cannot choose a training priority; optionally record how a short, comfortable drill feels and what you notice.");
         }
     }
 
@@ -169,7 +168,7 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
         }
     }
 
-    private static void BuildFocusSuggestion(StringBuilder sb, SessionContext ctx)
+    private static void BuildFocusSuggestion(StringBuilder sb, SessionContext ctx, DateTimeOffset now)
     {
         sb.AppendLine("### 🎯 Focus Suggestion for Next Session");
         sb.AppendLine();
@@ -177,7 +176,7 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
 
         if (ctx.TrainingLoad is not null)
         {
-            AppendNextSessionAdvice(sb, ctx);
+            AppendNextSessionAdvice(sb, ctx, now);
             sb.AppendLine();
             gaveAdvice = true;
         }
@@ -273,7 +272,6 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
         if (ctx.ElbowPainSampleCount == 0 && ctx.ShoulderTightnessSampleCount == 0)
         {
             sb.AppendLine("No pain or tightness data has been tracked, so I won't guess how your body feels.");
-            return;
         }
 
         if (ctx.ElbowPainSampleCount > 0)
@@ -282,28 +280,9 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
             sb.AppendLine($"- Average shoulder tightness: **{ctx.AvgShoulderTightness:F1}/10**");
         sb.AppendLine();
 
-        if (ctx.ElbowPainSampleCount > 0 && ctx.AvgElbowPain >= 5)
-        {
-            sb.AppendLine("⚠️ **Your elbow pain is elevated.** Consider:");
-            sb.AppendLine("- Using a vibration dampener on your racket");
-            sb.AppendLine("- Doing forearm stretches before and after play");
-            sb.AppendLine("- Reducing topspin intensity temporarily");
-            sb.AppendLine("- Checking your grip size (too small can worsen elbow pain)");
-            sb.AppendLine();
-        }
-
-        if (ctx.ShoulderTightnessSampleCount > 0 && ctx.AvgShoulderTightness >= 5)
-        {
-            sb.AppendLine("⚠️ **Your shoulder tightness is elevated.** Consider:");
-            sb.AppendLine("- Shoulder warm-up with resistance bands before play");
-            sb.AppendLine("- Reducing serve power until tightness decreases");
-            sb.AppendLine("- Rotator cuff strengthening exercises (3x/week)");
-            sb.AppendLine();
-        }
-
-        if ((ctx.ElbowPainSampleCount == 0 || ctx.AvgElbowPain < 3)
-            && (ctx.ShoulderTightnessSampleCount == 0 || ctx.AvgShoulderTightness < 3))
-            sb.AppendLine("✅ Your pain levels look good! Keep up the warm-up routine.");
+        sb.AppendLine("Neither logged averages nor watch measurements identify the cause of pain or clear you to play. Do not push through pain; stop the aggravating activity and seek qualified medical advice for persistent, worsening or severe symptoms.");
+        sb.AppendLine("If useful, note where it hurts, when it starts and which movements aggravate it, without testing through pain.");
+        AppendLoadReadout(sb, ctx);
 
         if (ctx.RecentSessions.Count >= 2)
         {
@@ -329,7 +308,13 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
         sb.AppendLine("### 📊 Session Summary");
         sb.AppendLine();
         sb.AppendLine($"- **{ctx.TotalSessions}** sessions logged");
-        sb.AppendLine($"- Average energy: **{ctx.AvgEnergy:F1}/10**");
+        sb.AppendLine(ctx.AvgEnergy is double energy
+            ? $"- Average reported energy: **{energy:F1}/10** across {ctx.EnergySampleCount} reported session(s)"
+            : ctx.UnverifiedEnergyCount > 0 ? "- Energy: **no verified reports**" : "- Energy: **not reported**");
+        if (ctx.UnverifiedEnergyCount > 0)
+            sb.AppendLine($"- {ctx.UnverifiedEnergyCount} unverified historical energy value(s) excluded from this summary.");
+        if (ctx.UnverifiedSessionTypeCount > 0)
+            sb.AppendLine($"- {ctx.UnverifiedSessionTypeCount} unverified historical session type(s) excluded from this summary.");
         if (ctx.ElbowPainSampleCount > 0)
             sb.AppendLine($"- Average elbow pain: **{ctx.AvgElbowPain:F1}/10**");
         if (ctx.ShoulderTightnessSampleCount > 0)
@@ -344,10 +329,8 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
             sb.AppendLine();
         }
 
-        if (ctx.AvgEnergy < 5)
-            sb.AppendLine("💡 Your energy levels are on the lower side. Consider adjusting session timing or improving sleep/nutrition.");
-        else
-            sb.AppendLine("⚡ Energy levels look healthy!");
+        if (ctx.AvgEnergy is < 5)
+            sb.AppendLine("Reported energy averages below 5/10. If useful, note sleep, session timing and perceived effort next time; this average does not explain the cause.");
 
         if (ctx.TrainingLoad is not null)
         {
@@ -632,7 +615,7 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
         }
     }
 
-    private static void BuildGeneralCoaching(StringBuilder sb, SessionContext ctx)
+    private static void BuildGeneralCoaching(StringBuilder sb, SessionContext ctx, DateTimeOffset now)
     {
         sb.AppendLine("### 🤖 Your Tennis Coach Report");
         sb.AppendLine();
@@ -659,7 +642,7 @@ public sealed class RuleBasedCoachProvider : ICoachProvider
 
         sb.AppendLine("---");
         sb.AppendLine();
-        BuildFocusSuggestion(sb, ctx);
+        BuildFocusSuggestion(sb, ctx, now);
         sb.AppendLine("---");
         sb.AppendLine();
         BuildPainAnalysis(sb, ctx);

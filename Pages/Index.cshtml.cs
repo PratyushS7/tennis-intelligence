@@ -28,7 +28,7 @@ public sealed class IndexModel : PageModel
     public int CurrentStreak { get; set; }
     public int ThisWeekCount { get; set; }
     public int WeeklyGoal { get; set; } = 3;
-    public double AvgEnergy { get; set; }
+    public double? AvgEnergy { get; set; }
     public double AvgElbowPain { get; set; }
     public double AvgShoulderTightness { get; set; }
     public int FocusAchievedCount { get; set; }
@@ -88,7 +88,7 @@ public sealed class IndexModel : PageModel
         CurrentStreak = CalculateStreak(sessions, today);
 
         // Averages
-        AvgEnergy = sessions.Average(s => s.EnergyLevel);
+        AvgEnergy = sessions.Average(s => s.ReportedEnergyLevel);
         AvgElbowPain = sessions.Where(s => s.ElbowPain.HasValue).Select(s => (double)s.ElbowPain!.Value).DefaultIfEmpty(0).Average();
         AvgShoulderTightness = sessions.Where(s => s.ShoulderTightness.HasValue).Select(s => (double)s.ShoulderTightness!.Value).DefaultIfEmpty(0).Average();
 
@@ -118,7 +118,7 @@ public sealed class IndexModel : PageModel
         // Chart data (last 10 sessions, oldest first for chart)
         var chartSessions = sessions.Take(10).Reverse().ToList();
         ChartLabels = "[" + string.Join(",", chartSessions.Select(s => $"\"{s.Date:MMM dd}\"")) + "]";
-        ChartEnergy = "[" + string.Join(",", chartSessions.Select(s => s.EnergyLevel)) + "]";
+        ChartEnergy = "[" + string.Join(",", chartSessions.Select(s => s.ReportedEnergyLevel?.ToString() ?? "null")) + "]";
         ChartElbow = "[" + string.Join(",", chartSessions.Select(s => s.ElbowPain?.ToString() ?? "null")) + "]";
         ChartShoulder = "[" + string.Join(",", chartSessions.Select(s => s.ShoulderTightness?.ToString() ?? "null")) + "]";
 
@@ -190,10 +190,11 @@ public sealed class IndexModel : PageModel
     {
         if (sessions.Count < 3) return "";
         var recent3 = sessions.Take(3).ToList();
-        var avgRecent = recent3.Average(s => s.EnergyLevel);
+        var avgRecent = recent3.Average(s => s.ReportedEnergyLevel);
         var older = sessions.Skip(3).Take(5).ToList();
-        if (older.Count == 0) return "";
-        var avgOlder = older.Average(s => s.EnergyLevel);
+        if (recent3.Any(s => !s.ReportedEnergyLevel.HasValue) || older.Count == 0
+            || older.Any(s => !s.ReportedEnergyLevel.HasValue)) return "";
+        var avgOlder = older.Average(s => s.ReportedEnergyLevel);
 
         if (avgRecent - avgOlder > 1) return "⬆️ Energy trending up!";
         if (avgOlder - avgRecent > 1) return "⬇️ Energy dipping — rest up!";
@@ -228,10 +229,8 @@ public sealed class IndexModel : PageModel
         {
             Date = DateTime.SpecifyKind(today, DateTimeKind.Utc),
             DurationMinutes = QuickDuration is >= 1 and <= 600 ? QuickDuration : 60,
-            EnergyLevel = 5,
-            EnergyBefore = QuickEnergyBefore ?? "Normal",
+            EnergyBefore = QuickEnergyBefore,
             SessionRating = QuickRating is >= 1 and <= 5 ? QuickRating : null,
-            SessionType = "Practice",
             BreakdownAreas = string.Join(
                 ",",
                 QuickBreakdowns

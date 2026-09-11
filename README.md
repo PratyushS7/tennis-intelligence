@@ -67,6 +67,14 @@ Tennis Intelligence follows a **goal-centric development loop**:
 - Quick prompts for common questions
 - Adapts advice to your active development goals
 
+#### Coaching evidence
+
+Heart-rate zones, recovery and late-session drift describe the recorded trace, not technique,
+fitness, the cause of pain, or clearance to train. Drift does not establish that play stayed
+constant. Next-session suggestions are optional checks of effort and accuracy, not instructions
+to extend hard work or push through fatigue. Pain takes priority over drill requests.
+The Ollama prompt carries the same limits; generated replies are not independently verified.
+
 ### 📊 Dashboard
 - Session streak, total sessions, avg energy, active goal count
 - Weekly session goal progress bar
@@ -120,6 +128,11 @@ All feedback routes require the same `X-Connector-Key`:
 | `GET /api/connectors/pending-log` | Newest unlogged tennis workout from the past seven days |
 | `GET /api/connectors/session-log-options?offset=0` | Historical options, 20 per page, with nullable `nextOffset` |
 | `POST /api/connectors/session-log` | Save rating, breakdown areas, and focus for a workout |
+| `GET /api/connectors/workouts?offset=0` | Finished tennis workouts, including logged sessions, 20 per page |
+
+The workout-history route returns newest first with `workoutId`, `startedAt`, `durationMinutes`,
+nullable `sessionId`, and nullable `nextOffset`. It requires the same connector key and provides
+metadata for optional device-local video links only; it does not upload video.
 
 Options are ordered by workout start time and then id, both descending. Restart pagination after
 saving or syncing because the unlogged set may have changed. A successful save returns `sessionId`;
@@ -127,16 +140,44 @@ resubmitting a logged workout returns HTTP 409 with its existing `sessionId` ins
 The reminder cutoff does not prevent manual saves. Failed requests must be shown as errors, not
 as an empty list or a successful save.
 
+Energy and session type are optional: the phone does not collect them, so new phone feedback
+saves both as `null`. Home quick-log also leaves these uncollected fields unknown. The full
+web form starts with neither selected and retains explicitly supplied values, including energy
+5 (the existing Normal mapping). Averages use only verified, non-null energy, with reported sample counts
+in coaching context; empty averages display **Not reported**, charts use JSON `null` gaps,
+and incomplete comparison windows do not produce an energy-trend claim.
+
+Migration `20260910214431_SessionFeedbackProvenance` makes `Sessions.EnergyLevel` nullable and
+adds per-field source metadata: NotReported (0), UserReported (1), Unverified (2).
+`SessionType` already was nullable. Deploy this schema with the application (startup applies migrations).
+**Historical raw values are never rewritten.** The candidate predicate
+`ExternalWorkoutId IS NOT NULL AND EnergyLevel = 5 AND SessionType = 'Practice'` is not safe:
+there is no session-edit route, but the manual create route binds the session model and can
+create linked sessions with genuine values. Older unlinked quick logs are also indistinguishable
+from manual entries. Instead, the metadata migration marks **every historical energy 5** and
+**every historical type Practice** Unverified, independently and regardless of workout linkage.
+Other non-null energy and nonempty types are marked UserReported: the inspected phone, quick-log,
+and full-web writers only synthesized 5 and Practice, not those other values. Missing fields stay
+NotReported. New full-web saves mark supplied fields UserReported, including 5 and Practice.
+
+Unverified raw values are labelled in history, insights, home and goal details but excluded from
+coaching values, averages, trends and charts; prompts explicitly count the exclusions.
+This conservatively excludes some genuinely reported historical 5/Practice too. Reinstating those
+requires independent confirmation; there is no confirmation UI yet. Downgrade refuses data for
+which removing this metadata would lose the distinction, rather than silently restoring false certainty.
+
 The connector route tests use an isolated in-memory database by default:
 
 ```powershell
-dotnet test .\TennisIntelligence.Tests\TennisIntelligence.Tests.csproj --filter SessionLogEndpointTests
+dotnet test .\TennisIntelligence.Tests\TennisIntelligence.Tests.csproj --filter "FullyQualifiedName~SessionLogEndpointTests|FullyQualifiedName~CoachingTrustTests"
 ```
 
 Set `TENNIS_TEST_POSTGRES` to a local PostgreSQL connection to also exercise the import transaction
-and concurrent-save unique constraint. The fixture accepts only loopback hosts, creates a randomly
+and concurrent-save unique constraint, plus migration preservation and non-lossy rollback.
+The fixture accepts only loopback hosts, creates a randomly
 named test database per case, and deletes it afterwards; it never uses the configured application
-database. The PostgreSQL role needs permission to create databases.
+database. It applies the actual migrations; coach tests replace only outgoing Ollama HTTP.
+The PostgreSQL role needs permission to create databases.
 
 ### Durable cloud database and backups
 

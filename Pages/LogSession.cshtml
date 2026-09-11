@@ -90,16 +90,13 @@
 
         <!-- Session Type + Match Format -->
         <div class="col-7">
-            <label class="form-label fw-bold">🎾 Session Type</label>
-            <input type="hidden" name="Session.SessionType" id="sessionTypeInput" value="Practice" />
+            <label class="form-label fw-bold">🎾 Session Type <span class="text-muted fw-normal">(optional)</span></label>
             <div class="d-flex flex-wrap gap-2">
                 @foreach (var stype in Model.SessionTypeOptions)
                 {
                     var typeId = "type_" + stype;
-                    var isDefault = stype == "Practice";
-                    <input class="btn-check" type="radio" name="typeSelect" value="@stype" id="@typeId" autocomplete="off"
-                           checked="@isDefault"
-                           onchange="document.getElementById('sessionTypeInput').value=this.value" />
+                    <input class="btn-check" type="radio" name="Session.SessionType" value="@stype" id="@typeId" autocomplete="off"
+                           checked="@(Model.Session.SessionType == stype)" />
                     <label class="btn btn-outline-primary btn-sm rounded-pill" for="@typeId">@stype</label>
                 }
             </div>
@@ -134,18 +131,18 @@
 
         <!-- Energy: Before & After -->
         <div class="col-6">
-            <label class="form-label fw-bold">⚡ Energy Going In</label>
+            <label class="form-label fw-bold">⚡ Energy Going In <span class="text-muted fw-normal">(optional)</span></label>
             <div class="d-flex flex-wrap gap-1">
                 @foreach (var e in new[] { ("🔋 Fresh", "Fresh"), ("😐 Normal", "Normal"), ("🪫 Tired", "Tired") })
                 {
                     var eid = "eb_" + e.Item2;
                     <input class="btn-check" type="radio" name="Session.EnergyBefore" value="@e.Item2" id="@eid" autocomplete="off"
                            checked="@(Model.Session.EnergyBefore == e.Item2)"
-                           onchange="document.getElementById('energyLevelInput').value={'Fresh':'8','Normal':'5','Tired':'3'}[this.value]||'5'" />
+                           onchange="document.getElementById('energyLevelInput').value={'Fresh':'8','Normal':'5','Tired':'3'}[this.value]??''" />
                     <label class="btn btn-outline-success btn-sm rounded-pill" for="@eid">@e.Item1</label>
                 }
             </div>
-            <input type="hidden" name="Session.EnergyLevel" id="energyLevelInput" value="5" />
+            <input type="hidden" name="Session.EnergyLevel" id="energyLevelInput" value="@(Model.Session.EnergyLevel?.ToString() ?? string.Empty)" />
         </div>
 
         <div class="col-6">

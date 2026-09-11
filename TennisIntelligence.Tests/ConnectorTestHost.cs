@@ -1,7 +1,10 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -32,11 +35,24 @@ internal sealed class ConnectorTestHost : IAsyncDisposable
 
     /// <summary>Registers real services and prevents optional PostgreSQL tests from using a remote database.</summary>
     internal static async Task<ConnectorTestHost> StartAsync(
-        string? configuredKey = ApiKey, SaveChangesInterceptor? interceptor = null)
+        string? configuredKey = ApiKey, SaveChangesInterceptor? interceptor = null,
+        HttpMessageHandler? ollamaHandler = null)
     {
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            EnvironmentName = "Development",
+            ApplicationName = typeof(TennisDbContext).Assembly.GetName().Name
+        });
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Coach:Ollama:BaseUrl"] = "http://127.0.0.1:1",
+            ["Coach:Ollama:Model"] = "synthetic-test-model"
+        });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
+        builder.Services.AddRazorPages();
+        builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie();
+        builder.Services.AddAuthorization();
         var name = $"feedback_test_{Guid.NewGuid():N}";
         var postgres = Environment.GetEnvironmentVariable(PostgresEnvironmentVariable);
         string? connection = null;
@@ -60,15 +76,28 @@ internal sealed class ConnectorTestHost : IAsyncDisposable
         builder.Services.AddScoped<TrainingLoadService>();
         builder.Services.AddScoped<ActivityGuidanceService>();
         builder.Services.AddScoped<SessionLogService>();
+        builder.Services.AddScoped<WorkoutHistoryService>();
         builder.Services.AddScoped<WearableImportService>();
+        builder.Services.AddSingleton<UserTimeZone>();
+        builder.Services.AddScoped<InteractionService>();
+        builder.Services.AddScoped<RuleBasedCoachProvider>();
+        builder.Services.AddScoped<CoachService>();
+        builder.Services.AddHttpClient<OllamaCoachProvider>()
+            .ConfigurePrimaryHttpMessageHandler(() => ollamaHandler ?? new NoOllamaRequests());
         builder.Services.Configure<ConnectorOptions>(options => options.ApiKey = configuredKey);
 
         var app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
         app.MapConnectorEndpoints();
+        app.MapRazorPages();
+        app.Services.GetRequiredService<IMemoryCache>().Set("ollama:availability", ollamaHandler is not null);
         try
         {
             using var scope = app.Services.CreateScope();
-            await scope.ServiceProvider.GetRequiredService<TennisDbContext>().Database.EnsureCreatedAsync();
+            var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
+            if (connection is null) await db.Database.EnsureCreatedAsync();
+            else await db.Database.MigrateAsync();
             await app.StartAsync();
             var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()), Timeout = TimeSpan.FromSeconds(20) };
             client.DefaultRequestHeaders.Add(ConnectorOptions.ApiKeyHeader, ApiKey);
@@ -79,6 +108,14 @@ internal sealed class ConnectorTestHost : IAsyncDisposable
             await app.DisposeAsync();
             throw;
         }
+    }
+
+    /// <summary>Fails the test if an unconfigured coach tries to send any HTTP request.</summary>
+    private sealed class NoOllamaRequests : HttpMessageHandler
+    {
+        /// <summary>Never contacts an actual model or remote service.</summary>
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("No Ollama request is expected in this test.");
     }
 
     /// <summary>Seeds only synthetic imported-workout records at the database boundary.</summary>

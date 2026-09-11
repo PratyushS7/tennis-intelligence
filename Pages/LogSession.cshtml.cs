@@ -31,9 +31,7 @@ public sealed class LogSessionModel : PageModel
     [BindProperty]
     public Session Session { get; set; } = new()
     {
-        DurationMinutes = 60,
-        EnergyBefore = "Normal",
-        EnergyLevel = 5
+        DurationMinutes = 60
     };
 
     [BindProperty]
@@ -99,11 +97,14 @@ public sealed class LogSessionModel : PageModel
             SelectedBreakdownReasons
                 .Where(SessionVocabulary.IsKnownBreakdownReason)
                 .Distinct(StringComparer.OrdinalIgnoreCase));
-        Session.SessionType ??= "Practice";
         Session.FocusArea ??= string.Empty;
         Session.Notes ??= string.Empty;
         Session.Date = DateTime.SpecifyKind(Session.Date, DateTimeKind.Utc);
         Session.CreatedAt = DateTime.UtcNow;
+        Session.EnergyLevelSource = Session.EnergyLevel.HasValue
+            ? SessionValueSource.UserReported : SessionValueSource.NotReported;
+        Session.SessionTypeSource = !string.IsNullOrEmpty(Session.SessionType)
+            ? SessionValueSource.UserReported : SessionValueSource.NotReported;
 
         var activeGoalIds = await _db.DevelopmentGoals
             .Where(g => g.Status == GoalStatuses.Active)

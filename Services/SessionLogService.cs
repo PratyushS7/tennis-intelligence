@@ -134,8 +134,6 @@ public sealed class SessionLogService
         {
             Date = workout.StartedAt.UtcDateTime.Date,
             DurationMinutes = Math.Clamp((int)Math.Round((workout.EndedAt - workout.StartedAt).TotalMinutes), 1, 600),
-            EnergyLevel = 5,
-            SessionType = "Practice",
             SessionRating = request.Rating,
             BreakdownAreas = string.Join(",", areas),
             BreakdownReasons = string.Empty,

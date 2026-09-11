@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using TennisIntelligence.Services;
 
@@ -9,6 +10,31 @@ public static class ConnectorEndpoints
 {
     public static IEndpointRouteBuilder MapConnectorEndpoints(this IEndpointRouteBuilder endpoints)
     {
+        endpoints.MapGet(
+            "/api/connectors/workouts",
+            async (
+                HttpRequest request,
+                int? offset,
+                [FromServices] WorkoutHistoryService history,
+                IOptions<ConnectorOptions> connectorOptions,
+                TimeProvider timeProvider,
+                ILogger<WorkoutHistoryService> logger,
+                CancellationToken cancellationToken) =>
+            {
+                request.HttpContext.Response.Headers.CacheControl = "no-store";
+                if (offset is < 0)
+                {
+                    logger.LogWarning("Rejected workout history: negative offset. Trace {TraceId}.",
+                        request.HttpContext.TraceIdentifier);
+                    return Results.BadRequest(new { error = "Offset must be zero or greater." });
+                }
+                if (Reject(request, connectorOptions.Value) is IResult refusal) return refusal;
+
+                return Results.Ok(await history.GetAsync(
+                    offset ?? 0, timeProvider.GetUtcNow(), cancellationToken));
+            })
+            .WithName("GetConnectorWorkouts");
+
         endpoints.MapPost(
             "/api/connectors/workouts",
             async (

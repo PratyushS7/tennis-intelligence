@@ -6,15 +6,14 @@ namespace TennisIntelligence.Services;
 /// </summary>
 public static class TrainingLoadNarrative
 {
-    /// <summary>Below this share of threshold time a session is rallying rather than training.</summary>
+    /// <summary>Lower bound for describing estimated high-zone exposure.</summary>
     private const double EasyThresholdPct = 15;
 
-    /// <summary>Above this share the hard sessions stop being productive without an easy one.</summary>
+    /// <summary>Upper bound for describing estimated high-zone exposure.</summary>
     private const double HardThresholdPct = 50;
 
-    /// <summary>Smaller recovery or drift changes than this are noise, not a trend.</summary>
+    /// <summary>Display threshold for a change in the recorded recovery value.</summary>
     private const int MeaningfulBpmChange = 3;
-    private const int MeaningfulDriftBpm = 5;
 
     /// <summary>The load picture as display lines, most important first.</summary>
     public static List<string> Describe(TrainingLoadReport report)
@@ -27,12 +26,12 @@ public static class TrainingLoadNarrative
         {
             lines.Add($"{tennis.Count} analysed tennis session(s), zones anchored to your observed max of {report.ObservedMaxHeartRate} bpm.");
             lines.Add($"Intensity mix: {report.TennisHardSessions} hard, {report.TennisModerateSessions} moderate, {report.TennisLightSessions} light.");
-            lines.Add($"Time at threshold or above: {report.TennisZones.HardPct:F0}% of tennis time.");
+            lines.Add($"Time in estimated high heart-rate zones: {report.TennisZones.HardPct:F0}% of recorded tennis time.");
 
             if (report.TennisZones.HardPct < EasyThresholdPct)
-                lines.Add("That's low. Your sessions are mostly rallying rather than pushing, which is fine for feel and volume but won't move your fitness.");
+                lines.Add("Most recorded tennis time was below these zones. Heart rate alone does not establish the type of play or its training benefit.");
             else if (report.TennisZones.HardPct > HardThresholdPct)
-                lines.Add("That's a lot of threshold work. Keep at least one session a week genuinely easy, or the hard ones stop being productive.");
+                lines.Add("More than half of recorded tennis time was in these zones. Check how you feel before choosing the next session's intensity; this is not a recovery assessment.");
         }
 
         AppendRecovery(lines, report);
@@ -63,11 +62,10 @@ public static class TrainingLoadNarrative
                   $"typically {median:F1}s of climbing heart rate per second of recovery.");
 
         if (median >= 1.4)
-            lines.Add("You play continuously, with little standing around. Good for match conditioning, and it explains why these sessions cost you.");
+            lines.Add("The heart-rate trace has relatively more rising than recovering time; it cannot show actual rally duration or conditioning.");
         else if (median <= 0.8)
-            lines.Add("There is more recovery than work in your sessions. Fine for technical practice, but it is not the rhythm of a match.");
+            lines.Add("The heart-rate trace has relatively more recovering than rising time; it cannot distinguish drills from match play.");
 
-        // The spread matters more than the middle: it is the difference between a hit and a battle.
         if (ratios[^1] - ratios[0] >= 0.8)
             lines.Add($"Your sessions vary a lot in how continuous they are, from {ratios[0]:F1} to {ratios[^1]:F1}. Two sessions of equal intensity can still be very different workouts.");
     }
@@ -82,16 +80,12 @@ public static class TrainingLoadNarrative
         if (first is not int firstValue || latest is not int latestValue) return;
 
         var delta = latestValue - firstValue;
-        var direction = delta >= MeaningfulBpmChange ? "improving"
-            : delta <= -MeaningfulBpmChange ? "sliding"
-            : "flat";
+        var direction = delta >= MeaningfulBpmChange ? "higher"
+            : delta <= -MeaningfulBpmChange ? "lower"
+            : "similar";
 
-        lines.Add($"One-minute heart-rate recovery: {latestValue} bpm latest vs {firstValue} bpm earliest — {direction} across {trend.Count} comparable sessions.");
-
-        if (delta >= MeaningfulBpmChange)
-            lines.Add("Your heart is settling faster after hard efforts than it was. That's aerobic fitness moving in the right direction.");
-        else if (delta <= -MeaningfulBpmChange)
-            lines.Add("Recovery is slower than it was. That usually means accumulated fatigue rather than lost fitness — check whether the easy sessions have quietly disappeared.");
+        lines.Add($"One-minute heart-rate recovery: {latestValue} bpm latest vs {firstValue} bpm earliest — {direction} across {trend.Count} recorded sessions.");
+        lines.Add("Recovery readings depend on effort, breaks and recording conditions; they do not establish a fitness change or the cause of fatigue.");
     }
 
     private static void AppendDrift(List<string> lines, TrainingLoadReport report)
@@ -99,12 +93,7 @@ public static class TrainingLoadNarrative
         var drift = MedianDrift(report);
         if (drift is not int value) return;
 
-        if (value >= MeaningfulDriftBpm)
-            lines.Add($"Late-session drift: +{value} bpm in the final third. You're paying more for the same tennis late on, so conditioning is the limiter before technique is.");
-        else if (value <= -MeaningfulDriftBpm)
-            lines.Add($"Late-session drift: {value} bpm in the final third — you're winding down at the end rather than fading.");
-        else
-            lines.Add($"Late-session drift: {value:+#;-#;0} bpm — you hold your level to the end.");
+        lines.Add($"Late-session drift: {value:+#;-#;0} bpm, median change from the middle to final third. Pace and conditions may differ; this does not identify an endurance or technique limitation.");
     }
 
     /// <summary>Typical bpm rise from the middle to the final third of a tennis session.</summary>

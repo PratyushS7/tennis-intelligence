@@ -57,6 +57,10 @@ public sealed class SessionLogEndpointTests
         Assert.Equal(workout.StartedAt.UtcDateTime.Date, saved.Date);
         Assert.Equal(ConnectorTestHost.Now.UtcDateTime, saved.CreatedAt);
         Assert.Equal(60, saved.DurationMinutes);
+        Assert.Null(saved.EnergyLevel);
+        Assert.Null(saved.SessionType);
+        Assert.Equal(SessionValueSource.NotReported, saved.EnergyLevelSource);
+        Assert.Equal(SessionValueSource.NotReported, saved.SessionTypeSource);
 
         page = await host.Client.GetFromJsonAsync<SessionLogPage>(OptionsRoute);
         Assert.NotNull(page);
@@ -129,6 +133,8 @@ public sealed class SessionLogEndpointTests
         var saved = await scope.ServiceProvider.GetRequiredService<TennisDbContext>().Sessions.SingleAsync();
         Assert.Equal(4, saved.SessionRating);
         Assert.Equal("Serve", saved.BreakdownAreas);
+        Assert.Null(saved.EnergyLevel);
+        Assert.Null(saved.SessionType);
     }
 
     /// <summary>Verifies that an absent or incorrect connector key cannot read or write feedback.</summary>

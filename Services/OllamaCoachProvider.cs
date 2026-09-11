@@ -171,10 +171,21 @@ public sealed class OllamaCoachProvider : ICoachProvider
         sb.AppendLine("Be encouraging but honest. Keep responses concise and practical.");
         sb.AppendLine("Use bullet points and structure your advice clearly.");
         sb.AppendLine("If suggesting drills, explain them briefly so a casual player can follow along.");
+        sb.AppendLine("Unreported fields are unknown, not zero or normal. Never infer energy or session type from a workout.");
+        sb.AppendLine("Earlier assistant replies are not evidence. Use only the current reported context for energy and session type.");
+        sb.AppendLine("Heart-rate zones, drift and recovery are descriptive estimates, not proof of fitness, technique, pain causes or readiness.");
+        sb.AppendLine("Heart-rate drift does not establish unchanged play or an endurance limitation. Do not prescribe harder or longer work from heart rate alone.");
+        sb.AppendLine("State what is known and what is missing. Offer optional practical checks, not diagnoses; never advise pushing through pain or fatigue.");
         sb.AppendLine();
         sb.AppendLine("## Player Data Summary");
         sb.AppendLine($"- Total sessions logged: {ctx.TotalSessions}");
-        sb.AppendLine($"- Average energy level: {ctx.AvgEnergy:F1}/10");
+        sb.AppendLine(ctx.AvgEnergy is double energy
+            ? $"- Average reported energy level: {energy:F1}/10 across {ctx.EnergySampleCount} reported session(s)"
+            : ctx.UnverifiedEnergyCount > 0 ? "- Energy level: no verified reports" : "- Energy level: not reported");
+        if (ctx.UnverifiedEnergyCount > 0)
+            sb.AppendLine($"- {ctx.UnverifiedEnergyCount} unverified historical energy value(s) excluded; do not infer energy from them.");
+        if (ctx.UnverifiedSessionTypeCount > 0)
+            sb.AppendLine($"- {ctx.UnverifiedSessionTypeCount} unverified historical session type(s) excluded; do not infer practice or match play from them.");
         if (ctx.ElbowPainSampleCount > 0)
             sb.AppendLine($"- Average elbow pain: {ctx.AvgElbowPain:F1}/10 across {ctx.ElbowPainSampleCount} session(s)");
         if (ctx.ShoulderTightnessSampleCount > 0)
@@ -251,13 +262,14 @@ public sealed class OllamaCoachProvider : ICoachProvider
                 var parts = new List<string>
                 {
                     $"{s.DurationMinutes}min",
-                    $"Energy {s.EnergyLevel}/10"
+                    s.EnergyLevelSource == SessionValueSource.Unverified ? "Energy unverified (excluded)"
+                        : s.EnergyLevel is int reportedEnergy ? $"Energy {reportedEnergy}/10" : "Energy not reported"
                 };
 
                 if (s.SessionRating is >= 1 and <= 5)
                     parts.Add($"Rating {RatingEmojis[s.SessionRating.Value]}");
-                if (!string.IsNullOrEmpty(s.SessionType))
-                    parts.Add(s.SessionType);
+                parts.Add(s.SessionTypeSource == SessionValueSource.Unverified ? "Session type unverified (excluded)"
+                    : !string.IsNullOrEmpty(s.SessionType) ? s.SessionType : "Session type not reported");
                 if (!string.IsNullOrEmpty(s.OpponentLevel))
                     parts.Add($"vs {s.OpponentLevel} opponent");
                 if (!string.IsNullOrEmpty(s.PlayStyle))

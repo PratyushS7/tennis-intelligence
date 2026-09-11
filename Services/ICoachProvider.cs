@@ -1,9 +1,14 @@
+using TennisIntelligence.Models;
+
 namespace TennisIntelligence.Services;
 
 public class SessionContext
 {
     public int TotalSessions { get; set; }
-    public double AvgEnergy { get; set; }
+    public double? AvgEnergy { get; set; }
+    public int EnergySampleCount { get; set; }
+    public int UnverifiedEnergyCount { get; set; }
+    public int UnverifiedSessionTypeCount { get; set; }
     public double AvgElbowPain { get; set; }
     public double AvgShoulderTightness { get; set; }
     public int ElbowPainSampleCount { get; set; }
@@ -114,7 +119,8 @@ public class SessionSummary
 {
     public DateTime Date { get; set; }
     public int DurationMinutes { get; set; }
-    public int EnergyLevel { get; set; }
+    public int? EnergyLevel { get; set; }
+    public SessionValueSource EnergyLevelSource { get; set; }
     public int? ElbowPain { get; set; }
     public int? ShoulderTightness { get; set; }
     public string BreakdownAreas { get; set; } = "";
@@ -124,6 +130,7 @@ public class SessionSummary
     public string? Notes { get; set; }
     public int? SessionRating { get; set; }
     public string? SessionType { get; set; }
+    public SessionValueSource SessionTypeSource { get; set; }
     public string? OpponentLevel { get; set; }
     public string? PlayStyle { get; set; }
     public string? MentalState { get; set; }

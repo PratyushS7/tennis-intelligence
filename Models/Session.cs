@@ -2,6 +2,14 @@ using System.ComponentModel.DataAnnotations;
 
 namespace TennisIntelligence.Models;
 
+/// <summary>Distinguishes supplied feedback from missing or ambiguous stored values.</summary>
+public enum SessionValueSource
+{
+    NotReported = 0,
+    UserReported = 1,
+    Unverified = 2
+}
+
 public sealed class Session
 {
     public int Id { get; set; }
@@ -13,7 +21,9 @@ public sealed class Session
     public int DurationMinutes { get; set; }
 
     [Range(0, 10)]
-    public int EnergyLevel { get; set; } = 5;
+    public int? EnergyLevel { get; set; }
+
+    public SessionValueSource EnergyLevelSource { get; set; }
 
     // Before/After energy: Fresh, Normal, Tired / Still had gas, Just right, Completely gassed
     public string? EnergyBefore { get; set; }
@@ -50,6 +60,7 @@ public sealed class Session
 
     // Session type: Practice, Match, Drill, Hitting
     public string? SessionType { get; set; }
+    public SessionValueSource SessionTypeSource { get; set; }
 
     // Match context (optional, for richer AI coaching)
     public string? OpponentLevel { get; set; }   // Below me, Similar, Above me
@@ -66,6 +77,15 @@ public sealed class Session
     public List<GoalCheckIn> GoalCheckIns { get; set; } = [];
 
     // Helper properties (not mapped)
+    public int? ReportedEnergyLevel => EnergyLevelSource == SessionValueSource.UserReported ? EnergyLevel : null;
+    public string? ReportedSessionType => SessionTypeSource == SessionValueSource.UserReported ? SessionType : null;
+    public bool HasUnverifiedEnergy => EnergyLevel.HasValue && !ReportedEnergyLevel.HasValue;
+    public bool HasUnverifiedSessionType => !string.IsNullOrEmpty(SessionType) && ReportedSessionType is null;
+    public string EnergyLabel => EnergyLevel is null ? "Not reported"
+        : HasUnverifiedEnergy ? $"Unverified ({EnergyLevel}/10)" : $"{EnergyLevel}/10";
+    public string SessionTypeLabel => string.IsNullOrEmpty(SessionType) ? "Not reported"
+        : HasUnverifiedSessionType ? $"{SessionType} (unverified)" : SessionType;
+
     public List<string> BreakdownAreaList =>
         string.IsNullOrEmpty(BreakdownAreas) ? [] : BreakdownAreas.Split(',').ToList();
 

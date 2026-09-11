@@ -100,8 +100,8 @@
                 <h6 class="card-title">Recovery trend</h6>
                 <p class="text-muted small mb-3">
                     Beats shed in the 60s after a threshold effort, across your harder tennis sessions.
-                    Rising over time means your conditioning is improving. Easy hits are left out because
-                    they never push hard enough to compare.
+                    Changes can reflect effort, breaks or recording conditions, not just fitness.
+                    Sessions classified as light are excluded from this comparison.
                 </p>
                 @foreach (var workout in load.RecoveryTrend)
                 {
@@ -169,7 +169,7 @@
                             <td class="text-end">
                                 @if (workout.Analysis.DriftBpm is int drift)
                                 {
-                                    <span class="@(drift > 5 ? "text-danger" : drift < -5 ? "text-success" : "text-muted")">
+                                    <span class="text-muted">
                                         @(drift > 0 ? "+" : string.Empty)@drift
                                     </span>
                                 }
@@ -215,8 +215,8 @@ else
         <div class="col-6 col-md-3">
             <div class="card text-center shadow-sm">
                 <div class="card-body">
-                    <h3 class="text-primary">@Model.AverageEnergy.ToString("F1")</h3>
-                    <small class="text-muted">Avg Energy</small>
+                    <h3 class="text-primary">@(Model.AverageEnergy?.ToString("F1") ?? "Not reported")</h3>
+                    <small class="text-muted">Avg Reported Energy</small>
                 </div>
             </div>
         </div>
@@ -326,8 +326,8 @@ else
                                 <tr>
                                     <td>@s.Date.ToString("MMM dd")</td>
                                     <td>@RatingEmoji(s.SessionRating)</td>
-                                    <td>@s.EnergyLevel/10</td>
-                                    <td>@(s.SessionType ?? "—")</td>
+                                    <td>@s.EnergyLabel</td>
+                                    <td>@s.SessionTypeLabel</td>
                                     <td>
                                         @if (!string.IsNullOrEmpty(s.FocusArea))
                                         {
@@ -433,7 +433,7 @@ else
                                 <tr>
                                     <td>@week.WeekStart.ToString("MMM dd")</td>
                                     <td>@week.Count</td>
-                                    <td>@week.AvgEnergy.ToString("F1")</td>
+                                    <td>@(week.AvgEnergy?.ToString("F1") ?? "Not reported")</td>
                                     <td class="body-data-col" style="display:none;">@week.AvgElbow.ToString("F1")</td>
                                     <td class="body-data-col" style="display:none;">@week.AvgShoulder.ToString("F1")</td>
                                     <td>@week.TotalMinutes</td>

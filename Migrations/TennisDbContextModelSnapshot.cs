@@ -47,7 +47,7 @@ namespace TennisIntelligence.Migrations
 
                     b.HasIndex("Timestamp");
 
-                    b.ToTable("CoachChatEntries", (string)null);
+                    b.ToTable("CoachChatEntries");
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.DevelopmentGoal", b =>
@@ -87,7 +87,7 @@ namespace TennisIntelligence.Migrations
 
                     b.HasIndex("Status");
 
-                    b.ToTable("DevelopmentGoals", (string)null);
+                    b.ToTable("DevelopmentGoals");
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.ExternalBodyMeasurement", b =>
@@ -142,7 +142,7 @@ namespace TennisIntelligence.Migrations
                     b.HasIndex("Source", "SourceRecordId")
                         .IsUnique();
 
-                    b.ToTable("ExternalBodyMeasurements", (string)null);
+                    b.ToTable("ExternalBodyMeasurements");
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.ExternalDailySummary", b =>
@@ -223,7 +223,7 @@ namespace TennisIntelligence.Migrations
                     b.HasIndex("Source", "SummaryDate")
                         .IsUnique();
 
-                    b.ToTable("ExternalDailySummaries", (string)null);
+                    b.ToTable("ExternalDailySummaries");
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.ExternalWorkout", b =>
@@ -302,7 +302,7 @@ namespace TennisIntelligence.Migrations
                     b.HasIndex("Source", "SourceRecordId")
                         .IsUnique();
 
-                    b.ToTable("ExternalWorkouts", (string)null);
+                    b.ToTable("ExternalWorkouts");
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.GoalCheckIn", b =>
@@ -335,7 +335,7 @@ namespace TennisIntelligence.Migrations
                     b.HasIndex("GoalId", "SessionId")
                         .IsUnique();
 
-                    b.ToTable("GoalCheckIns", (string)null);
+                    b.ToTable("GoalCheckIns");
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.ImportBatch", b =>
@@ -393,7 +393,7 @@ namespace TennisIntelligence.Migrations
 
                     b.HasIndex("ImportedAt");
 
-                    b.ToTable("ImportBatches", (string)null);
+                    b.ToTable("ImportBatches");
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.InteractionLog", b =>
@@ -427,7 +427,7 @@ namespace TennisIntelligence.Migrations
 
                     b.HasIndex("Action", "Timestamp");
 
-                    b.ToTable("InteractionLogs", (string)null);
+                    b.ToTable("InteractionLogs");
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.Session", b =>
@@ -470,7 +470,10 @@ namespace TennisIntelligence.Migrations
                     b.Property<string>("EnergyBefore")
                         .HasColumnType("text");
 
-                    b.Property<int>("EnergyLevel")
+                    b.Property<int?>("EnergyLevel")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("EnergyLevelSource")
                         .HasColumnType("integer");
 
                     b.Property<int?>("ExternalWorkoutId")
@@ -508,6 +511,9 @@ namespace TennisIntelligence.Migrations
                     b.Property<string>("SessionType")
                         .HasColumnType("text");
 
+                    b.Property<int>("SessionTypeSource")
+                        .HasColumnType("integer");
+
                     b.Property<int?>("ShoulderTightness")
                         .HasColumnType("integer");
 
@@ -517,7 +523,7 @@ namespace TennisIntelligence.Migrations
                         .IsUnique()
                         .HasFilter("\"ExternalWorkoutId\" IS NOT NULL");
 
-                    b.ToTable("Sessions", (string)null);
+                    b.ToTable("Sessions");
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.ExternalBodyMeasurement", b =>

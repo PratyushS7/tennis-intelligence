@@ -160,11 +160,11 @@ else
                     </div>
                     <!-- Energy -->
                     <div class="col-6">
-                        <label class="form-label small fw-bold mb-1">Energy</label>
+                        <label class="form-label small fw-bold mb-1">Energy <span class="text-muted fw-normal">(optional)</span></label>
                         <div class="d-flex gap-1">
                             <input class="btn-check" type="radio" name="QuickEnergyBefore" value="Fresh" id="qeb_fresh" autocomplete="off" />
                             <label class="btn btn-outline-success btn-sm flex-fill" for="qeb_fresh">🔋</label>
-                            <input class="btn-check" type="radio" name="QuickEnergyBefore" value="Normal" id="qeb_normal" autocomplete="off" checked />
+                            <input class="btn-check" type="radio" name="QuickEnergyBefore" value="Normal" id="qeb_normal" autocomplete="off" />
                             <label class="btn btn-outline-success btn-sm flex-fill" for="qeb_normal">😐</label>
                             <input class="btn-check" type="radio" name="QuickEnergyBefore" value="Tired" id="qeb_tired" autocomplete="off" />
                             <label class="btn btn-outline-success btn-sm flex-fill" for="qeb_tired">🪫</label>
@@ -215,8 +215,8 @@ else
         </div>
         <div class="flex-fill card shadow-sm">
             <div class="card-body py-2 px-1">
-                <div class="fw-bold fs-5 text-warning">@Model.AvgEnergy.ToString("F0")</div>
-                <div class="text-muted small">⚡ Energy</div>
+                <div class="fw-bold fs-5 text-warning">@(Model.AvgEnergy?.ToString("F0") ?? "Not reported")</div>
+                <div class="text-muted small">⚡ Reported Energy</div>
             </div>
         </div>
     </div>
@@ -240,7 +240,14 @@ else
                         }
                     </div>
                     <div>
-                        <span class="badge @(s.EnergyLevel >= 7 ? "bg-success" : s.EnergyLevel >= 4 ? "bg-warning text-dark" : "bg-danger") small">⚡@s.EnergyLevel</span>
+                        @if (s.ReportedEnergyLevel is int energy)
+                        {
+                            <span class="badge @(energy >= 7 ? "bg-success" : energy >= 4 ? "bg-warning text-dark" : "bg-danger") small">⚡@energy</span>
+                        }
+                        else
+                        {
+                            <span class="text-muted small">Energy @(s.HasUnverifiedEnergy ? s.EnergyLabel : "not reported")</span>
+                        }
                         @if (!string.IsNullOrEmpty(s.BreakdownAreas))
                         {
                             <span class="text-muted small ms-1">@s.BreakdownAreas</span>

@@ -31,6 +31,12 @@ public sealed class TennisDbContext : DbContext
 
             entity.Ignore(e => e.BreakdownAreaList);
             entity.Ignore(e => e.BreakdownReasonList);
+            entity.Ignore(e => e.ReportedEnergyLevel);
+            entity.Ignore(e => e.ReportedSessionType);
+            entity.Ignore(e => e.HasUnverifiedEnergy);
+            entity.Ignore(e => e.HasUnverifiedSessionType);
+            entity.Ignore(e => e.EnergyLabel);
+            entity.Ignore(e => e.SessionTypeLabel);
 
             // Unique over non-null values only, so a workout cannot be logged twice by any path
             // while hand-written sessions stay unlinked.

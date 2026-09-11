@@ -47,7 +47,7 @@ public sealed class GoalDetailModel : PageModel
             SessionRating = c.Session.SessionRating,
             HowItFelt = c.HowItFelt,
             Note = c.Note,
-            SessionType = c.Session.SessionType
+            SessionType = string.IsNullOrEmpty(c.Session.SessionType) ? null : c.Session.SessionTypeLabel
         }).ToList();
 
         await _interaction.LogAsync(PageNames.GoalDetail, InteractionActions.PageView, goal.Name);

@@ -26,7 +26,7 @@ public sealed class InsightsModel : PageModel
     public TrainingLoadReport TrainingLoad { get; set; } = new();
 
     public int TotalSessions { get; set; }
-    public double AverageEnergy { get; set; }
+    public double? AverageEnergy { get; set; }
     public double AverageElbowPain { get; set; }
     public double AverageShoulderTightness { get; set; }
     public bool HasBodyData { get; set; }
@@ -54,7 +54,7 @@ public sealed class InsightsModel : PageModel
 
         if (TotalSessions == 0) return;
 
-        AverageEnergy = sessions.Average(s => s.EnergyLevel);
+        AverageEnergy = sessions.Average(s => s.ReportedEnergyLevel);
         HasBodyData = sessions.Any(s => s.ElbowPain.HasValue || s.ShoulderTightness.HasValue);
         AverageElbowPain = sessions.Where(s => s.ElbowPain.HasValue).Select(s => (double)s.ElbowPain!.Value).DefaultIfEmpty(0).Average();
         AverageShoulderTightness = sessions.Where(s => s.ShoulderTightness.HasValue).Select(s => (double)s.ShoulderTightness!.Value).DefaultIfEmpty(0).Average();
@@ -93,7 +93,7 @@ public sealed class InsightsModel : PageModel
             {
                 WeekStart = g.Key,
                 Count = g.Count(),
-                AvgEnergy = g.Average(s => s.EnergyLevel),
+                AvgEnergy = g.Average(s => s.ReportedEnergyLevel),
                 AvgElbow = g.Where(s => s.ElbowPain.HasValue).Select(s => (double)s.ElbowPain!.Value).DefaultIfEmpty(0).Average(),
                 AvgShoulder = g.Where(s => s.ShoulderTightness.HasValue).Select(s => (double)s.ShoulderTightness!.Value).DefaultIfEmpty(0).Average(),
                 TotalMinutes = g.Sum(s => s.DurationMinutes)
@@ -123,10 +123,10 @@ public sealed class InsightsModel : PageModel
 
         var factors = new List<string>();
 
-        var avgEnergy = best.Average(s => s.EnergyLevel);
-        var overallEnergy = all.Average(s => s.EnergyLevel);
-        if (avgEnergy >= overallEnergy + 0.5)
-            factors.Add($"higher energy ({avgEnergy:F1}/10 vs {overallEnergy:F1}/10 overall)");
+        var avgEnergy = best.Average(s => s.ReportedEnergyLevel);
+        var overallEnergy = all.Average(s => s.ReportedEnergyLevel);
+        if (avgEnergy.HasValue && overallEnergy.HasValue && avgEnergy >= overallEnergy + 0.5)
+            factors.Add($"higher reported energy ({avgEnergy:F1}/10 vs {overallEnergy:F1}/10 overall, excluding unreported energy)");
 
         // Find breakdown areas that appear across all sessions but NOT in best sessions
         var allAreas = all.SelectMany(s => s.BreakdownAreaList).Select(a => a.Trim())
@@ -198,7 +198,7 @@ public sealed class WeeklySummary
 {
     public DateTime WeekStart { get; set; }
     public int Count { get; set; }
-    public double AvgEnergy { get; set; }
+    public double? AvgEnergy { get; set; }
     public double AvgElbow { get; set; }
     public double AvgShoulder { get; set; }
     public int TotalMinutes { get; set; }

@@ -65,15 +65,22 @@ else
                             @s.Date.ToString("MMM dd")
                             @if (!string.IsNullOrEmpty(s.SessionType))
                             {
-                                <span class="badge bg-info text-dark ms-1" style="font-size:0.7em;">@s.SessionType</span>
+                                <span class="badge bg-info text-dark ms-1" style="font-size:0.7em;">@s.SessionTypeLabel</span>
                             }
                         </td>
                         <td>@RatingEmoji(s.SessionRating)</td>
                         <td>@s.DurationMinutes min</td>
                         <td>
-                            <span class="badge @(s.EnergyLevel >= 7 ? "bg-success" : s.EnergyLevel >= 4 ? "bg-warning" : "bg-danger")">
-                                @s.EnergyLevel/10
-                            </span>
+                            @if (s.ReportedEnergyLevel is int energy)
+                            {
+                                <span class="badge @(energy >= 7 ? "bg-success" : energy >= 4 ? "bg-warning" : "bg-danger")">
+                                    @energy/10
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="text-muted">@s.EnergyLabel</span>
+                            }
                         </td>
                         <td class="body-data-col" style="display:none;">
                             @if (s.ElbowPain.HasValue)
@@ -166,13 +173,13 @@ else
                             <strong>@s.Date.ToString("MMM dd, yyyy")</strong>
                             @if (!string.IsNullOrEmpty(s.SessionType))
                             {
-                                <span class="badge bg-info text-dark ms-1" style="font-size:0.7em;">@s.SessionType</span>
+                                <span class="badge bg-info text-dark ms-1" style="font-size:0.7em;">@s.SessionTypeLabel</span>
                             }
                         </div>
                         <span>@s.DurationMinutes min</span>
                     </div>
                     <div class="mt-1">
-                        @RatingEmoji(s.SessionRating) &nbsp; ⚡ @s.EnergyLevel
+                        @RatingEmoji(s.SessionRating) &nbsp; ⚡ @s.EnergyLabel
                     </div>
                     <div class="mt-1 body-data-mobile" style="display:none;">
                         💪 @(s.ElbowPain?.ToString() ?? "—") &nbsp; 🦴 @(s.ShoulderTightness?.ToString() ?? "—")

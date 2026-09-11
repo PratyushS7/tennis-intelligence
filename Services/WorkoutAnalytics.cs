@@ -9,7 +9,7 @@ public sealed class HeartRateSample
     public int BeatsPerMinute { get; set; }
 }
 
-/// <summary>How hard a session actually was, derived from time spent near maximum heart rate.</summary>
+/// <summary>Estimated heart-rate intensity relative to the observed maximum.</summary>
 public enum SessionCharacter
 {
     Unknown,
@@ -27,7 +27,7 @@ public sealed class ZoneDistribution
     public double Zone4Pct { get; set; }
     public double Zone5Pct { get; set; }
 
-    /// <summary>Time at threshold or above, the part of a session that drives conditioning.</summary>
+    /// <summary>Time in the two highest estimated heart-rate zones.</summary>
     public double HardPct => Zone4Pct + Zone5Pct;
 }
 
@@ -40,10 +40,8 @@ public sealed class WorkoutAnalysis
     public SessionCharacter Character { get; set; } = SessionCharacter.Unknown;
 
     /// <summary>
-    /// Beats dropped in the 60s after a hard effort, at the 90th percentile of the session's recovery
-    /// windows. Play usually continues through a peak, so the typical drop measures rally length rather
-    /// than fitness; the upper percentile captures the real breaks. Higher is fitter, and unlike a
-    /// readiness score it needs only in-session data.
+    /// The 90th percentile of recorded 60-second heart-rate drops after qualifying peaks.
+    /// Effort, breaks and recording conditions affect this value; it is not a fitness assessment.
     /// </summary>
     public int? HeartRateRecovery60 { get; set; }
 
@@ -51,8 +49,8 @@ public sealed class WorkoutAnalysis
     public int RecoveryWindowCount { get; set; }
 
     /// <summary>
-    /// Average bpm in the final third minus the middle third. Positive means fading. The first third is
-    /// excluded because it is warm-up, which would otherwise swamp the signal.
+    /// Average bpm in the final third minus the middle third, excluding the initial period.
+    /// The trace alone cannot establish whether pace or playing conditions stayed the same.
     /// </summary>
     public int? DriftBpm { get; set; }
 
@@ -61,7 +59,7 @@ public sealed class WorkoutAnalysis
 }
 
 /// <summary>
-/// Derives intensity, recovery and fade from a workout's heart-rate series. Kept free of database and
+/// Derives intensity, recovery and drift from a workout's heart-rate series. Kept free of database and
 /// HTTP types so it can be exercised directly against stored sessions.
 /// </summary>
 public static class WorkoutAnalytics
