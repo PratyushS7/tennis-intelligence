@@ -59,6 +59,7 @@ builder.Services.AddScoped<TrainingLoadService>();
 builder.Services.AddScoped<ActivityGuidanceService>();
 builder.Services.AddScoped<SessionLogService>();
 builder.Services.AddScoped<WorkoutHistoryService>();
+builder.Services.AddConnectorDiagnostics();
 builder.Services.Configure<ConnectorOptions>(
     builder.Configuration.GetSection(ConnectorOptions.SectionName));
 builder.Services.Configure<ForwardedHeadersOptions>(options =>

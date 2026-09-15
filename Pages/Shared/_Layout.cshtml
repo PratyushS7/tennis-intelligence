@@ -73,6 +73,7 @@
                                 <li><a class="dropdown-item" asp-page="/History">📋 History</a></li>
                                 <li><a class="dropdown-item" asp-page="/Insights">📈 Insights</a></li>
                                 <li><a class="dropdown-item" asp-page="/Imports">⌚ Imports</a></li>
+                                <li><a class="dropdown-item" asp-page="/Diagnostics">Diagnostics</a></li>
                             </ul>
                         </li>
                     </ul>
@@ -119,7 +120,7 @@
             <span class="bottom-nav-icon">🤖</span>
             <span class="bottom-nav-label">Coach</span>
         </a>
-        <a href="#" class="bottom-nav-item @(currentPage == "/History" || currentPage == "/Insights" || currentPage == "/Imports" ? "active" : "")" data-bs-toggle="offcanvas" data-bs-target="#moreMenu">
+        <a href="#" class="bottom-nav-item @(currentPage == "/History" || currentPage == "/Insights" || currentPage == "/Imports" || currentPage == "/Diagnostics" ? "active" : "")" data-bs-toggle="offcanvas" data-bs-target="#moreMenu">
             <span class="bottom-nav-icon">📊</span>
             <span class="bottom-nav-label">More</span>
         </a>
@@ -140,6 +141,9 @@
                 <a asp-page="/Imports" class="text-decoration-none text-dark">
                     <div style="font-size: 1.5rem;">⌚</div>
                     <div class="small">Imports</div>
+                </a>
+                <a asp-page="/Diagnostics" class="text-decoration-none text-dark">
+                    <div class="small">Diagnostics</div>
                 </a>
             </div>
         </div>

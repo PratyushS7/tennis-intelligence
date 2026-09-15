@@ -90,6 +90,42 @@ namespace TennisIntelligence.Migrations
                     b.ToTable("DevelopmentGoals");
                 });
 
+            modelBuilder.Entity("TennisIntelligence.Models.DiagnosticBatch", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("BatchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("EventCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BatchId")
+                        .IsUnique();
+
+                    b.HasIndex("ReceivedAt", "Id");
+
+                    b.ToTable("DiagnosticBatches", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DiagnosticBatches_EventCount", "\"EventCount\" BETWEEN 1 AND 100");
+
+                            t.HasCheckConstraint("CK_DiagnosticBatches_PayloadSize", "octet_length(\"Payload\") <= 65536");
+                        });
+                });
+
             modelBuilder.Entity("TennisIntelligence.Models.ExternalBodyMeasurement", b =>
                 {
                     b.Property<int>("Id")

@@ -179,6 +179,117 @@ named test database per case, and deletes it afterwards; it never uses the confi
 database. It applies the actual migrations; coach tests replace only outgoing Ollama HTTP.
 The PostgreSQL role needs permission to create databases.
 
+#### Automatic Android operational diagnostics
+
+The Android video-analysis app can send bounded operational events to its **existing paired
+server** without USB or adb. This endpoint does not accept videos, images, frames, source URIs,
+notes, prompts, targets, exception messages, stack traces, or arbitrary log text. The server
+validates the whole batch before authorizing and storing it; an unsafe field rejects the batch
+rather than being retained or echoed in a log.
+
+All three routes use the existing `X-Connector-Key` guard:
+
+| Route | Result |
+|---|---|
+| `POST /api/connectors/diagnostics` | A committed receipt: `batchId`, `acceptedEvents`, `duplicate` |
+| `GET /api/connectors/diagnostics?limit=20` | `{ "batches": [...] }`, newest first; summaries contain `batchId`, `receivedAt`, `eventCount` |
+| `GET /api/connectors/diagnostics/{batchId}` | The stored, normalized envelope; HTTP 404 when absent or expired |
+
+Every diagnostic API response is `Cache-Control: no-store`. The list defaults to 20;
+values outside 1..20 or malformed IDs return HTTP 400. Example upload:
+
+```json
+{
+  "schemaVersion": 1,
+  "batchId": "11111111-2222-3333-4444-555555555555",
+  "events": [{
+    "version": 1,
+    "at": "2026-09-15T05:20:00Z",
+    "event": "video_frame_decode_failed",
+    "fields": { "positionMs": 1234, "codecMime": "video/avc" },
+    "causes": ["java.lang.IllegalStateException"]
+  }]
+}
+```
+
+Uploads may send `X-Client-Trace-Id: <batchId>` alongside the connector key. Only one canonical
+lowercase UUID matching the validated envelope's `batchId` is logged for client correlation,
+after authorization; missing headers remain supported. Invalid, multiple, or mismatched values
+are ignored with the fixed `invalid_client_trace_id` warning, never echoed or stored. Diagnostic
+API responses include `X-Trace-Id` containing the server's own trace identifier, including error
+responses; a supplied trace header cannot replace it. Headers do not change payload idempotency.
+
+The UTF-8 JSON body is limited to **64 KiB**, including unknown-length/chunked requests, and
+must contain **1..100 events**. Each event requires `version`, an ISO-8601 `at` with a timezone,
+an allowlisted `event`, a `fields` object of at most **32** keys (possibly empty), and a `causes`
+array of **0..8** class identifiers (at most **160** characters each). Unknown or duplicated
+root/event/field properties are rejected. Content encoding is not supported.
+
+`Services/DiagnosticService.cs` defines the explicit event and field allowlists shared with
+the Android analysis diagnostics policy. Numeric counters and sizes are integers in
+`[-1, 9007199254740991]`; `disabled` is boolean. State, phase, mode, and classification fields
+use fixed enums. `status` also accepts an integer; `statusCode` accepts uppercase letters and
+underscores, while exit `reason` also allows digits, each at most 64 characters. `runId` and
+`batchId` must be canonical lowercase UUIDs. MIME values are empty or `video/` followed by
+1..80 ASCII letters, digits, `.`, `+`, or `-`. Version/device/model labels contain only ASCII
+letters, digits, spaces, `.`, `_`, `+`, `(`, `)`, `-`, at most 120 characters. Exception classes
+must use the approved Java, Android, Google, application, or Kotlin namespaces; `thread` and
+free-form error text are not accepted.
+
+HTTP **200 is sent only after commit**. Retrying the same ID with the same canonical payload
+returns `duplicate: true`; different content returns **409** without overwriting the original.
+Canonicalization removes whitespace and sorts object fields, but preserves event order, cause
+order, and timestamp spelling. Invalid JSON or unsafe content returns **400**, oversized bodies
+**413**, unsupported media/encoding **415**, invalid or absent keys **401**, and an unconfigured
+connector **503**. Storage failure is not acknowledged as success. Receipt logs contain only
+batch ID, count, duplicate status, and trace ID; rejection logs contain fixed codes and trace IDs.
+
+Open **More > Diagnostics** and sign in with the existing application password to browse the
+latest 20 summaries and a selected batch. This Razor page requires login **even in Development**,
+HTML-encodes payloads, and never puts the connector token in the page. A login cookie does not
+authorize the connector API, and public health never exposes diagnostic data.
+
+**Deployment and retention:** the additive `AddDiagnosticBatches` EF migration uses the existing
+`TennisDbContext` PostgreSQL connection (`DATABASE_URL` on Render/Neon), never Render's ephemeral
+disk. Startup applies it alongside the existing `SessionFeedbackProvenance` migration, unchanged.
+There are no new required settings: `Connector:ApiKey` and `AppAuth:Password` retain their existing
+roles. Retention constants are **seven days from server receipt** and **100 newest batches across
+the single-user deployment**, not per device: at most **6.25 MiB of canonical payload**, excluding
+database/index/WAL/backup overhead. Insertion, duplicate detection, and pruning share a PostgreSQL
+transaction/table lock so multiple server instances cannot race the cap. Identical retries do not
+refresh the receipt time.
+
+Expired batches are inaccessible and pruned on every diagnostic read/write. A startup and
+15-minute background sweep also removes idle expired rows while the server is running; a sleeping
+Render instance cannot run a sweep until it resumes. Existing database backups have their own
+retention policy. Idempotency lasts only while a batch is retained: an ID retried after expiry or
+count-based eviction can be accepted as new.
+
+Run the loopback HTTP cases, with optional local PostgreSQL concurrency/migration coverage:
+
+```powershell
+dotnet test .\TennisIntelligence.Tests\TennisIntelligence.Tests.csproj --filter "FullyQualifiedName~DiagnosticEndpointTests"
+```
+
+The existing `TENNIS_TEST_POSTGRES` fixture is optional, accepts loopback hosts only, and creates
+and deletes an isolated randomly named database. No production database is needed for these tests.
+The server owns `TennisIntelligence.Tests\Fixtures\diagnostics-batch-v1.json`, a synthetic copy of
+the Android wire fixture. Its compatibility test always runs, including standalone CI checkouts,
+and uploads all four events through the real endpoint with trace correlation and an idempotent retry.
+No sibling repository or checkout name is required; a missing server fixture fails the test.
+
+When changing the wire fixture, update both copies and compare them before submitting. Set
+`$androidRepo` to the Android checkout path (`AndroidConnector` or the local `AndroidAnalysis`):
+
+```powershell
+$androidRepo = '..\AndroidConnector'
+$android = Get-Content (Join-Path $androidRepo 'app\src\test\resources\diagnostics-batch-v1.json') -Raw |
+    ConvertFrom-Json | ConvertTo-Json -Depth 32 -Compress
+$server = Get-Content '.\TennisIntelligence.Tests\Fixtures\diagnostics-batch-v1.json' -Raw |
+    ConvertFrom-Json | ConvertTo-Json -Depth 32 -Compress
+if ($android -cne $server) { throw 'Android and server diagnostic wire fixtures differ.' }
+```
+
 ### Durable cloud database and backups
 
 Production uses a Neon PostgreSQL connection supplied through `DATABASE_URL`; no database
@@ -208,7 +319,7 @@ the connector secret remains available only in the local process and Android enc
 - **Database**: PostgreSQL with EF Core 10 (Npgsql), managed via migrations
 - **AI**: Ollama (local LLM) with rule-based fallback coach
 - **UI**: Bootstrap 5, mobile-first responsive design
-- **No authentication** — single-user personal app
+- **Authentication** — single-user cookie login for protected web pages; paired key for connector APIs
 
 ## Architecture
 

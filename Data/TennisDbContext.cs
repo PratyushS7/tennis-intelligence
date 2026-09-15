@@ -16,6 +16,7 @@ public sealed class TennisDbContext : DbContext
     public DbSet<ExternalDailySummary> ExternalDailySummaries => Set<ExternalDailySummary>();
     public DbSet<ExternalBodyMeasurement> ExternalBodyMeasurements => Set<ExternalBodyMeasurement>();
     public DbSet<CoachChatEntry> CoachChatEntries => Set<CoachChatEntry>();
+    public DbSet<DiagnosticBatch> DiagnosticBatches => Set<DiagnosticBatch>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -132,6 +133,21 @@ public sealed class TennisDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.Timestamp);
+        });
+
+        modelBuilder.Entity<DiagnosticBatch>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.BatchId).IsUnique();
+            entity.HasIndex(e => new { e.ReceivedAt, e.Id });
+            entity.Property(e => e.Payload).IsRequired();
+            entity.ToTable("DiagnosticBatches", table =>
+            {
+                table.HasCheckConstraint("CK_DiagnosticBatches_PayloadSize",
+                    "octet_length(\"Payload\") <= 65536");
+                table.HasCheckConstraint("CK_DiagnosticBatches_EventCount",
+                    "\"EventCount\" BETWEEN 1 AND 100");
+            });
         });
     }
 }

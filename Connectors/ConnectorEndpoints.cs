@@ -10,6 +10,7 @@ public static class ConnectorEndpoints
 {
     public static IEndpointRouteBuilder MapConnectorEndpoints(this IEndpointRouteBuilder endpoints)
     {
+        endpoints.MapDiagnosticEndpoints();
         endpoints.MapGet(
             "/api/connectors/workouts",
             async (
@@ -184,7 +185,7 @@ public static class ConnectorEndpoints
     /// Rejects a request that is not from the paired device. Returns null when the caller may
     /// proceed, so every connector endpoint refuses in exactly the same way.
     /// </summary>
-    private static IResult? Reject(HttpRequest request, ConnectorOptions options)
+    internal static IResult? Reject(HttpRequest request, ConnectorOptions options)
     {
         if (string.IsNullOrWhiteSpace(options.ApiKey))
         {

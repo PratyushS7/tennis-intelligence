@@ -1,0 +1,38 @@
+@page
+@model TennisIntelligence.Pages.DiagnosticsModel
+@{
+    ViewData["Title"] = "Android diagnostics";
+}
+
+<h1>Android diagnostics</h1>
+<p class="text-muted">
+    Operational events from the paired Android app, not videos, frames, notes, or prompts.
+    Retained for seven days, up to the latest 100 batches. Showing the latest 20.
+</p>
+@if (Model.Batches.Count == 0)
+{
+    <p>No diagnostic batches are currently retained.</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table">
+            <thead><tr><th>Received (UTC)</th><th>Events</th><th>Batch</th></tr></thead>
+            <tbody>
+            @foreach (var batch in Model.Batches)
+            {
+                <tr>
+                    <td>@batch.ReceivedAt.ToString("u")</td>
+                    <td>@batch.EventCount</td>
+                    <td><a asp-page="/Diagnostics" asp-route-batchId="@batch.BatchId">@batch.BatchId</a></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+}
+@if (Model.Payload is not null)
+{
+    <h2 class="h4">Saved payload</h2>
+    <pre class="border rounded p-3 text-wrap">@Model.Payload</pre>
+}

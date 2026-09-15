@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "batchId": "378d9f64-6438-4b4f-a022-0d44fb719bb3",
+  "events": [
+    {
+      "version": 1,
+      "at": "2026-09-15T05:20:00Z",
+      "event": "diagnostics_session_started",
+      "fields": {
+        "appVersion": "3.6.2-server-diagnostics",
+        "versionCode": 31,
+        "androidSdk": 36,
+        "manufacturer": "Google",
+        "deviceModel": "Pixel 10"
+      },
+      "causes": []
+    },
+    {
+      "version": 1,
+      "at": "2026-09-15T05:21:00Z",
+      "event": "video_metadata_read",
+      "fields": {
+        "durationMs": 1800000,
+        "width": 1920,
+        "height": 1080,
+        "rotation": 90,
+        "codecMime": "video/hevc",
+        "containerMime": "video/mp4"
+      },
+      "causes": []
+    },
+    {
+      "version": 1,
+      "at": "2026-09-15T05:22:00Z",
+      "event": "video_frame_decode_failed",
+      "fields": {"positionMs": 90250, "width": 576, "height": 1024},
+      "causes": ["java.lang.IllegalStateException"]
+    },
+    {
+      "version": 1,
+      "at": "2026-09-15T05:22:01Z",
+      "event": "analysis_failed",
+      "fields": {"phase": "SCANNING"},
+      "causes": [
+        "com.tennisintelligence.connector.video.analysis.LocalAnalysisException",
+        "java.lang.IllegalStateException"
+      ]
+    }
+  ]
+}

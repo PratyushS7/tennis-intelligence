@@ -36,7 +36,8 @@ internal sealed class ConnectorTestHost : IAsyncDisposable
     /// <summary>Registers real services and prevents optional PostgreSQL tests from using a remote database.</summary>
     internal static async Task<ConnectorTestHost> StartAsync(
         string? configuredKey = ApiKey, SaveChangesInterceptor? interceptor = null,
-        HttpMessageHandler? ollamaHandler = null)
+        HttpMessageHandler? ollamaHandler = null, ILoggerProvider? loggerProvider = null,
+        TimeProvider? timeProvider = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -50,6 +51,7 @@ internal sealed class ConnectorTestHost : IAsyncDisposable
         });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
+        if (loggerProvider is not null) builder.Logging.AddProvider(loggerProvider);
         builder.Services.AddRazorPages();
         builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie();
         builder.Services.AddAuthorization();
@@ -72,11 +74,12 @@ internal sealed class ConnectorTestHost : IAsyncDisposable
             if (interceptor is not null) options.AddInterceptors(interceptor);
         });
         builder.Services.AddMemoryCache();
-        builder.Services.AddSingleton<TimeProvider>(new FixedClock());
+        builder.Services.AddSingleton(timeProvider ?? new FixedClock());
         builder.Services.AddScoped<TrainingLoadService>();
         builder.Services.AddScoped<ActivityGuidanceService>();
         builder.Services.AddScoped<SessionLogService>();
         builder.Services.AddScoped<WorkoutHistoryService>();
+        builder.Services.AddConnectorDiagnostics();
         builder.Services.AddScoped<WearableImportService>();
         builder.Services.AddSingleton<UserTimeZone>();
         builder.Services.AddScoped<InteractionService>();
