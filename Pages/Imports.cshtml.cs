@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
@@ -6,10 +7,13 @@ using QRCoder;
 using TennisIntelligence.Connectors;
 using TennisIntelligence.Data;
 using TennisIntelligence.Models;
+using TennisIntelligence.Security;
 using TennisIntelligence.Services;
 
 namespace TennisIntelligence.Pages;
 
+/// <summary>The existing paired device and its imported data belong to the original owner.</summary>
+[Authorize(Policy = PlayerAuthentication.OwnerOnly)]
 public sealed class ImportsModel : PageModel
 {
     private readonly TennisDbContext _db;

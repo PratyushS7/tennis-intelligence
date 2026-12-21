@@ -34,17 +34,18 @@ public sealed class CoachModel : PageModel
     [StringLength(MaxUserMessageLength, ErrorMessage = "Messages must be 2,000 characters or fewer.")]
     public string? UserMessage { get; set; }
 
-    [BindProperty(SupportsGet = true)]
-    public string? Prompt { get; set; }
-
     public List<ChatMessage> ChatHistory { get; set; } = [];
     public string ProviderName => _coach.ActiveProviderName;
 
-    public async Task OnGetAsync(CancellationToken ct)
+    /// <summary>Resolve a saved link in this journal rather than putting private goal text in browser history.</summary>
+    public async Task OnGetAsync(int? goalId, CancellationToken ct)
     {
         ChatHistory = await LoadChatHistoryAsync(ct);
-        if (!string.IsNullOrWhiteSpace(Prompt) && Prompt.Length <= MaxUserMessageLength)
-            UserMessage = Prompt;
+        if (goalId is not > 0) return;
+
+        var name = await _db.DevelopmentGoals.Where(g => g.Id == goalId).Select(g => g.Name).SingleOrDefaultAsync(ct);
+        if (name is not null)
+            UserMessage = $"How should I work on \"{name}\" in my next session?";
     }
 
     public async Task<IActionResult> OnPostAsync(CancellationToken ct)

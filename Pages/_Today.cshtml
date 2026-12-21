@@ -90,6 +90,15 @@
         {
             <p>No sessions in the last 7 days.</p>
         }
+        @if (Model.Preferences.SessionsPerWeek is int target)
+        {
+            <p class="mt-2 pt-2 border-top">@Model.Preferences.Level &middot; @Model.Preferences.PracticeStyle</p>
+            <p>Weekly goal: @target @(target == 1 ? "session" : "sessions")</p>
+        }
+        else
+        {
+            <a class="practice-link" asp-page="/Profile">Set your playing preferences</a>
+        }
     </section>
 </div>
 

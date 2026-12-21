@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace TennisIntelligence.Models;
 
@@ -12,6 +13,7 @@ public enum SessionValueSource
 
 public sealed class Session
 {
+    [BindNever]
     public int Id { get; set; }
 
     [Required]
@@ -72,12 +74,16 @@ public sealed class Session
 
     /// <summary>The wearable workout this session describes, when it was logged from the phone.</summary>
     public int? ExternalWorkoutId { get; set; }
+    [BindNever]
     public ExternalWorkout? ExternalWorkout { get; set; }
 
+    [BindNever]
     public List<GoalCheckIn> GoalCheckIns { get; set; } = [];
 
     // Skipping a planned goal is not a check-in or a negative rating.
+    [BindNever]
     public int? SkippedGoalId { get; internal set; }
+    [BindNever]
     public DevelopmentGoal? SkippedGoal { get; internal set; }
 
     // Helper properties (not mapped)

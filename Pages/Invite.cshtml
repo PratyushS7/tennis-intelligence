@@ -1,0 +1,41 @@
+@page
+@model InviteModel
+@using TennisIntelligence.Services
+@{
+    ViewData["Title"] = "Invite a player";
+}
+
+<div class="quick-log account">
+    <div class="practice-heading"><h1>Invite a player</h1></div>
+    <section class="practice-panel">
+        @if (Model.Code is null)
+        {
+            <h2>A journal of their own</h2>
+            <p class="mt-2">Give one player an invitation, not your password. Your goals, sessions and coach chats stay separate.</p>
+            <form method="post"><button class="practice-action">Create invitation</button></form>
+        }
+        else
+        {
+            <label for="inviteCode" class="form-label">Single-use invitation code</label>
+            <input id="inviteCode" class="form-control font-monospace" readonly value="@Model.Code" onclick="this.select()" />
+            <button type="button" class="practice-link" id="copyCode">Copy code</button>
+            <span role="status" id="copyStatus"></span>
+            <p>Share this code privately. The player can open this site's sign-in page and choose <strong>I have an invitation</strong>.</p>
+            <p class="form-text mb-0">The code expires in @PlayerAccountService.InviteHours hours. Copy it before leaving this page.</p>
+            <script>
+                document.getElementById('copyCode').addEventListener('click', async () => {
+                    const code = document.getElementById('inviteCode');
+                    const status = document.getElementById('copyStatus');
+                    try {
+                        await navigator.clipboard.writeText(code.value);
+                        status.textContent = 'Copied';
+                    } catch {
+                        code.select();
+                        status.textContent = 'Select Copy on your device.';
+                    }
+                });
+            </script>
+        }
+    </section>
+    <a asp-page="/Profile" class="practice-link d-flex mt-2">Back to profile</a>
+</div>

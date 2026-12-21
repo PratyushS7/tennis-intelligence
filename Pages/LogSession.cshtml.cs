@@ -46,6 +46,7 @@ public sealed class LogSessionModel : PageModel
 
     // Active goals to display in the form
     public List<DevelopmentGoal> ActiveGoals { get; set; } = [];
+    public List<DevelopmentGoal> ClosedGoals { get; private set; } = [];
 
     public List<string> BreakdownAreaOptions => [.. SessionVocabulary.BreakdownAreas];
 
@@ -76,16 +77,29 @@ public sealed class LogSessionModel : PageModel
         }).ToList();
     }
 
+    /// <summary>Keeps a draft recoverable if the player closes a goal in another tab.</summary>
     public async Task<IActionResult> OnPostAsync(CancellationToken ct)
     {
-        // Reload active goals for display if validation fails
-        ActiveGoals = await _db.DevelopmentGoals
-            .Where(g => g.Status == GoalStatuses.Active)
+        var selected = GoalCheckIns.Where(input => input.WorkedOnIt).DistinctBy(input => input.GoalId).ToList();
+        var selectedIds = selected.Select(input => input.GoalId).ToHashSet();
+        var owned = await _db.DevelopmentGoals.AsNoTracking()
+            .Where(g => g.Status == GoalStatuses.Active || selectedIds.Contains(g.Id))
             .OrderBy(g => g.CreatedAt)
             .ToListAsync(ct);
+        if (selectedIds.Except(owned.Select(g => g.Id)).Any()) return NotFound();
+
+        ActiveGoals = owned.Where(g => g.Status == GoalStatuses.Active).ToList();
+        ClosedGoals = owned.Where(g => g.Status != GoalStatuses.Active).ToList();
+        if (ClosedGoals.Count > 0)
+            ModelState.AddModelError(string.Empty,
+                "A selected goal is no longer active. Your draft is below. Save again without the closed check-in.");
 
         if (!ModelState.IsValid)
             return Page();
+
+        if (Session.ExternalWorkoutId is int workoutId &&
+            (workoutId <= 0 || !await _db.ExternalWorkouts.AnyAsync(w => w.Id == workoutId, ct)))
+            return NotFound();
 
         Session.BreakdownAreas = string.Join(
             ",",
@@ -106,15 +120,8 @@ public sealed class LogSessionModel : PageModel
         Session.SessionTypeSource = !string.IsNullOrEmpty(Session.SessionType)
             ? SessionValueSource.UserReported : SessionValueSource.NotReported;
 
-        var activeGoalIds = await _db.DevelopmentGoals
-            .Where(g => g.Status == GoalStatuses.Active)
-            .Select(g => g.Id)
-            .ToHashSetAsync(ct);
-
         var checkInCount = 0;
-        foreach (var input in GoalCheckIns
-            .Where(input => input.WorkedOnIt && activeGoalIds.Contains(input.GoalId))
-            .DistinctBy(input => input.GoalId))
+        foreach (var input in selected)
         {
             var feeling = input.HowItFelt != null && GoalFeelings.All.Contains(input.HowItFelt) ? input.HowItFelt : GoalFeelings.Okay;
 

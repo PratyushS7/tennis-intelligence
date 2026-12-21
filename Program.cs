@@ -1,41 +1,15 @@
 using System.Net;
-using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using TennisIntelligence.Connectors;
 using TennisIntelligence.Data;
-using TennisIntelligence.Filters;
 using TennisIntelligence.Security;
 using TennisIntelligence.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddRazorPages(options =>
-{
-    options.Conventions.ConfigureFilter(
-        new Microsoft.AspNetCore.Mvc.ServiceFilterAttribute(typeof(InteractionLoggingFilter)));
-    if (!builder.Environment.IsDevelopment())
-    {
-        options.Conventions.AuthorizeFolder("/");
-        options.Conventions.AllowAnonymousToPage("/Error");
-        options.Conventions.AllowAnonymousToPage("/Login");
-    }
-});
-builder.Services
-    .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
-    .AddCookie(options =>
-    {
-        options.LoginPath = "/Login";
-        options.Cookie.HttpOnly = true;
-        options.Cookie.SameSite = SameSiteMode.Strict;
-        options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
-        options.ExpireTimeSpan = TimeSpan.FromDays(30);
-        options.SlidingExpiration = true;
-    });
-builder.Services.AddAuthorization();
-builder.Services.Configure<AppAuthOptions>(
-    builder.Configuration.GetSection(AppAuthOptions.SectionName));
+builder.Services.AddPlayerAccounts(builder.Configuration, builder.Environment);
 
 builder.Services.AddDbContext<TennisDbContext>(options =>
 {
@@ -74,17 +48,15 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 });
 
 builder.Services.AddScoped<InteractionService>();
-builder.Services.AddScoped<InteractionLoggingFilter>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<UserTimeZone>();
 builder.Services.AddHostedService<KeepAliveService>();
 
 var app = builder.Build();
 
-if (!app.Environment.IsDevelopment()
-    && string.IsNullOrWhiteSpace(app.Configuration[$"{AppAuthOptions.SectionName}:Password"]))
+if (string.IsNullOrWhiteSpace(app.Configuration[$"{AppAuthOptions.SectionName}:Password"]))
 {
-    throw new InvalidOperationException("AppAuth:Password is required outside development.");
+    throw new InvalidOperationException("Set AppAuth:Password for the original owner before starting the site.");
 }
 
 using (var scope = app.Services.CreateScope())
@@ -100,24 +72,7 @@ if (!app.Environment.IsDevelopment())
 
 app.UseForwardedHeaders();
 app.UseRouting();
-app.UseAuthentication();
-app.Use(async (context, next) =>
-{
-    context.Response.OnStarting(() =>
-    {
-        if (context.User.Identity?.IsAuthenticated == true
-            && context.Response.ContentType?.StartsWith("text/html", StringComparison.OrdinalIgnoreCase) == true)
-        {
-            context.Response.Headers.CacheControl = "no-store, no-cache";
-            context.Response.Headers.Pragma = "no-cache";
-        }
-
-        return Task.CompletedTask;
-    });
-
-    await next();
-});
-app.UseAuthorization();
+app.UsePlayerAccounts();
 
 app.MapStaticAssets();
 app.MapRazorPages()

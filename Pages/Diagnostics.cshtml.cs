@@ -2,12 +2,13 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using TennisIntelligence.Security;
 using TennisIntelligence.Services;
 
 namespace TennisIntelligence.Pages;
 
 /// <summary>Shows retained operational diagnostics to the signed-in owner, including in Development.</summary>
-[Authorize]
+[Authorize(Policy = PlayerAuthentication.OwnerOnly)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class DiagnosticsModel(DiagnosticService diagnostics) : PageModel
 {

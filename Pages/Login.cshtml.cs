@@ -1,61 +1,49 @@
-using System.Security.Claims;
-using System.Security.Cryptography;
-using System.Text;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
-using Microsoft.Extensions.Options;
+using Microsoft.AspNetCore.RateLimiting;
+using TennisIntelligence.Models;
 using TennisIntelligence.Security;
+using TennisIntelligence.Services;
 
 namespace TennisIntelligence.Pages;
 
+/// <summary>Signs in the original owner or an invited player.</summary>
 [AllowAnonymous]
-public sealed class LoginModel(IOptions<AppAuthOptions> options) : PageModel
+[EnableRateLimiting(PlayerAuthentication.SignInLimit)]
+public sealed class LoginModel(PlayerAccountService accounts) : PageModel
 {
-    [BindProperty]
+    [BindProperty, Required, StringLength(32)]
+    public string Username { get; set; } = string.Empty;
+
+    [BindProperty, Required, DataType(DataType.Password)]
     public string Password { get; set; } = string.Empty;
 
     [BindProperty(SupportsGet = true)]
     public string? ReturnUrl { get; set; }
 
-    public void OnGet()
-    {
-    }
+    /// <summary>Switching accounts requires an explicit sign-out.</summary>
+    public IActionResult OnGet() => User.Identity?.IsAuthenticated == true ? RedirectToPage("/Index") : Page();
 
-    public async Task<IActionResult> OnPostAsync()
+    /// <summary>Returns players to local pages only.</summary>
+    public async Task<IActionResult> OnPostAsync(CancellationToken ct)
     {
-        var expectedPassword = options.Value.Password;
-        if (string.IsNullOrWhiteSpace(expectedPassword))
+        if (User.Identity?.IsAuthenticated == true) return RedirectToPage("/Index");
+        if (!ModelState.IsValid) return Page();
+        var player = await accounts.AuthenticateAsync(Username, Password, HttpContext.TraceIdentifier, ct);
+        if (player is null)
         {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable);
-        }
-
-        if (!PasswordsMatch(expectedPassword, Password))
-        {
-            ModelState.AddModelError(string.Empty, "The password is incorrect.");
+            ModelState.AddModelError(string.Empty, "The username or password is incorrect.");
             return Page();
         }
 
-        var identity = new ClaimsIdentity(
-            [new Claim(ClaimTypes.Name, "owner")],
-            CookieAuthenticationDefaults.AuthenticationScheme);
-        await HttpContext.SignInAsync(
-            CookieAuthenticationDefaults.AuthenticationScheme,
-            new ClaimsPrincipal(identity),
-            new AuthenticationProperties { IsPersistent = true });
-
+        TempData.Clear();
+        await HttpContext.SignInPlayerAsync(player);
+        if (player.Id != PlayerAccount.OwnerId && player.SessionsPerWeek is null)
+            return RedirectToPage("/Profile");
         return Url.IsLocalUrl(ReturnUrl)
             ? LocalRedirect(ReturnUrl)
             : RedirectToPage("/Index");
-    }
-
-    private static bool PasswordsMatch(string expected, string supplied)
-    {
-        var expectedBytes = Encoding.UTF8.GetBytes(expected);
-        var suppliedBytes = Encoding.UTF8.GetBytes(supplied);
-        return expectedBytes.Length == suppliedBytes.Length
-            && CryptographicOperations.FixedTimeEquals(expectedBytes, suppliedBytes);
     }
 }

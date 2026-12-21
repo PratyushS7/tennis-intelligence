@@ -1,0 +1,85 @@
+@page
+@model ProfileModel
+@using TennisIntelligence.Services
+@inject TennisIntelligence.Security.PlayerScope Player
+@{
+    ViewData["Title"] = "Practice profile";
+}
+
+<div class="quick-log account">
+    <div class="practice-heading">
+        <h1>@(Model.FirstVisit ? "How do you play?" : "Practice profile")</h1>
+    </div>
+    @if (Model.FirstVisit && !Player.IsOwner)
+    {
+        <p>Step 2 of 2 &middot; Choose a rhythm and one thing to work on.</p>
+    }
+    else
+    {
+        <p>Signed in as <strong>@User.Identity?.Name</strong></p>
+    }
+    <form method="post" class="practice-panel">
+        <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+        <label asp-for="Preferences.Level" class="form-label">Playing level</label>
+        <select asp-for="Preferences.Level" class="form-select" required>
+            <option value="">Choose a level</option>
+            @foreach (var level in PlayerPreferences.Levels)
+            {
+                <option value="@level">@level</option>
+            }
+        </select>
+        <fieldset class="mt-3">
+            <legend>Sessions per week</legend>
+            <div class="weekly-options">
+                @for (var count = 1; count <= 7; count++)
+                {
+                    <input asp-for="Preferences.SessionsPerWeek" class="btn-check" type="radio" id="weekly_@count" value="@count" required />
+                    <label for="weekly_@count">@count</label>
+                }
+            </div>
+        </fieldset>
+        <label asp-for="Preferences.PracticeStyle" class="form-label mt-3">Preferred practice style</label>
+        <select asp-for="Preferences.PracticeStyle" class="form-select" required>
+            <option value="">Choose a style</option>
+            @foreach (var style in PlayerPreferences.Styles)
+            {
+                <option value="@style">@style</option>
+            }
+        </select>
+        @if (Model.FirstVisit && !Player.IsOwner && Model.CurrentFocus is null)
+        {
+            <label asp-for="DrillId" class="form-label mt-3">What would you like to work on?</label>
+            <select asp-for="DrillId" class="form-select">
+                <option value="">Choose a drill or write a goal below</option>
+                @foreach (var drill in PracticeService.Drills)
+                {
+                    <option value="@drill.Id">@drill.Name</option>
+                }
+            </select>
+            <label asp-for="Cue" class="form-label mt-3">Or set your own goal</label>
+            <input asp-for="Cue" class="form-control" maxlength="100" placeholder="e.g. Return more serves crosscourt" />
+            <script>
+                const drill = document.getElementById('DrillId');
+                const cue = document.getElementById('Cue');
+                drill.addEventListener('change', () => cue.disabled = !!drill.value);
+                cue.disabled = !!drill.value;
+            </script>
+        }
+        else
+        {
+            @if (Model.CurrentFocus is not null)
+            {
+                <div class="mt-3"><strong>Current focus:</strong> @Model.CurrentFocus</div>
+            }
+            <a asp-page="/Index" class="practice-link">Choose a focus on Today</a>
+        }
+        <button class="practice-action">@(Model.FirstVisit ? "Start practising" : "Save changes")</button>
+    </form>
+    <div class="d-flex justify-content-between mt-2">
+        @if (Player.IsOwner)
+        {
+            <a asp-page="/Invite" class="practice-link">Invite a player</a>
+        }
+        <form method="post" asp-page-handler="Logout"><button class="practice-link">Sign out</button></form>
+    </div>
+</div>

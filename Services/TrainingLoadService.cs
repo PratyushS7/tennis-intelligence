@@ -65,6 +65,8 @@ public sealed class TrainingLoadService
 
     public async Task<TrainingLoadReport> GetReportAsync(CancellationToken ct = default)
     {
+        if (!_db.IsOwner) return new TrainingLoadReport();
+
         // Keyed on the newest workout, the total and the newest import, so a sync that adds,
         // replaces or merely updates rows recomputes rather than serving a stale picture.
         var fingerprint = await _db.ExternalWorkouts

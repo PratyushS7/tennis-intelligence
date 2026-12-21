@@ -8,31 +8,18 @@
 
 ## Database Setup
 
-1. Install PostgreSQL with these defaults:
-   - **Port**: 5432
-   - **Username**: postgres
-   - **Password**: postgres
-
-2. No need to create the database manually — the app auto-creates and migrates on startup.
+Use a separate PostgreSQL development instance on `localhost:5432`. Startup applies migrations.
+Before upgrading an existing database, take a backup and stop older instances of the app.
 
 ## Configuration
 
-The real connection string lives in `appsettings.Development.json` (gitignored). Create it if missing:
+From the website directory, set `ConnectionStrings:DefaultConnection` and `AppAuth:Password`
+in .NET user secrets or the ignored `appsettings.Development.json`. Alternatively set
+`ConnectionStrings__DefaultConnection` and `AppAuth__Password` in the process environment.
+Keep `DATABASE_URL` unset for local development: it takes precedence over the connection string.
 
-```json
-{
-  "DetailedErrors": true,
-  "Logging": {
-    "LogLevel": {
-      "Default": "Information",
-      "Microsoft.AspNetCore": "Warning"
-    }
-  },
-  "ConnectionStrings": {
-    "DefaultConnection": "Host=localhost;Port=5432;Database=tennis_intelligence;Username=postgres;Password=postgres"
-  }
-}
-```
+The owner password is required even in Development, including for the local pairing server.
+Use a unique, private passphrase. Do not put it in tracked files or share it with invited players.
 
 ## Running the App
 
@@ -41,7 +28,9 @@ cd TennisIntelligence
 dotnet run
 ```
 
-The app starts at **http://localhost:5082**.
+The app starts at **http://localhost:5082**. Sign in as `owner` and use **My profile → Invite a player**
+to create a single-use code. Players select **I have an invitation** and choose their own credentials.
+See [Player accounts](README.md#player-accounts). Use HTTPS for access from other devices.
 
 ## AI Coach (Optional)
 

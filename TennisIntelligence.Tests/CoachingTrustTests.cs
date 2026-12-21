@@ -22,7 +22,7 @@ public sealed class CoachingTrustTests
     public async Task EmptyHistory_DoesNotInventEnergy()
     {
         var ollama = new RecordingOllama();
-        await using var host = await ConnectorTestHost.StartAsync(ollamaHandler: ollama);
+        await using var host = await ConnectorTestHost.StartWebAsync(ollamaHandler: ollama);
 
         Assert.Equal("Synthetic coaching response.", await AskAsync(host, "summary"));
         Assert.Contains("Total sessions logged: 0", ollama.Prompt);
@@ -41,7 +41,7 @@ public sealed class CoachingTrustTests
     public async Task PhoneOnlyHistory_ExcludesUnknownsEverywhere()
     {
         var ollama = new UnavailableOllama();
-        await using var host = await ConnectorTestHost.StartAsync(ollamaHandler: ollama);
+        await using var host = await ConnectorTestHost.StartWebAsync(ollamaHandler: ollama);
         await host.SeedAsync(Enumerable.Range(1, 5).Select(id => ConnectorTestHost.Workout(id, id)).ToArray());
         foreach (var id in Enumerable.Range(1, 5))
             await SavePhoneAsync(host, id);
@@ -78,7 +78,7 @@ public sealed class CoachingTrustTests
     public async Task MixedHistory_PreservesManualEnergyAndType()
     {
         var ollama = new RecordingOllama();
-        await using var host = await ConnectorTestHost.StartAsync(ollamaHandler: ollama);
+        await using var host = await ConnectorTestHost.StartWebAsync(ollamaHandler: ollama);
         await host.SeedAsync(ConnectorTestHost.Workout(1));
         await SavePhoneAsync(host, 1);
         await SaveManualAsync(host, new()
@@ -125,7 +125,7 @@ public sealed class CoachingTrustTests
     [Fact]
     public async Task WebForms_OmittedFieldsRemainUnknown()
     {
-        await using var host = await ConnectorTestHost.StartAsync();
+        await using var host = await ConnectorTestHost.StartWebAsync();
         var form = await host.Client.GetStringAsync("/LogSession");
         Assert.Contains("id=\"energyLevelInput\" value=\"\"", form);
         Assert.DoesNotMatch("name=\"Session.SessionType\"[^>]*checked", form);
@@ -158,7 +158,7 @@ public sealed class CoachingTrustTests
     [Fact]
     public async Task QuickLog_DrillCheckInCarriesIntoTodayAndJournal()
     {
-        await using var host = await ConnectorTestHost.StartAsync();
+        await using var host = await ConnectorTestHost.StartWebAsync();
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
         await host.Client.GetStringAsync("/");
@@ -210,7 +210,7 @@ public sealed class CoachingTrustTests
     public async Task Today_ReturnVisitShowsTwoAttemptsAndTheMatchingReminder()
     {
         var clock = new ConnectorTestHost.TestClock();
-        await using var host = await ConnectorTestHost.StartAsync(timeProvider: clock);
+        await using var host = await ConnectorTestHost.StartWebAsync(timeProvider: clock);
         await PostFormAsync(host, "/", "/?handler=Focus", new() { ["drillId"] = "serve" });
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
@@ -225,6 +225,7 @@ public sealed class CoachingTrustTests
 
         clock.UtcNow = clock.UtcNow.AddDays(3);
         using var returning = new HttpClient { BaseAddress = host.Client.BaseAddress };
+        await ConnectorTestHost.SignInOwnerAsync(returning);
         var before = await returning.GetStringAsync("/");
         Assert.Contains("Second serve targets", before);
         Assert.Contains("Pick a bigger target", before);
@@ -259,7 +260,7 @@ public sealed class CoachingTrustTests
     [Fact]
     public async Task QuickLog_SkippingDoesNotRateTheGoal()
     {
-        await using var host = await ConnectorTestHost.StartAsync();
+        await using var host = await ConnectorTestHost.StartWebAsync();
         await PostFormAsync(host, "/", "/?handler=Focus", new() { ["Cue"] = "One breath" });
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
@@ -290,7 +291,7 @@ public sealed class CoachingTrustTests
     [InlineData("Active", "Okay", "Unknown")]
     public async Task QuickLog_InvalidCheckInPreservesDraft(string status, string feeling, string type)
     {
-        await using var host = await ConnectorTestHost.StartAsync();
+        await using var host = await ConnectorTestHost.StartWebAsync();
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
         var goal = new DevelopmentGoal { Name = "Recovery", Status = status, CreatedAt = ConnectorTestHost.Now.UtcDateTime };
@@ -314,7 +315,7 @@ public sealed class CoachingTrustTests
     [Fact]
     public async Task Today_RollingWeekUsesThePlayerDate()
     {
-        await using var host = await ConnectorTestHost.StartAsync();
+        await using var host = await ConnectorTestHost.StartWebAsync();
         host.Client.DefaultRequestHeaders.Add("Cookie", "TennisTimeZone=America%2FLos_Angeles");
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
@@ -342,7 +343,7 @@ public sealed class CoachingTrustTests
     [Fact]
     public async Task Today_WorkoutUsesLocalDayAndPreservesManualDate()
     {
-        await using var host = await ConnectorTestHost.StartAsync();
+        await using var host = await ConnectorTestHost.StartWebAsync();
         host.Client.DefaultRequestHeaders.Add("Cookie", "TennisTimeZone=Asia%2FKolkata");
         await host.SeedAsync(ConnectorTestHost.Workout(1, 6), ConnectorTestHost.Workout(2, 4));
         await SavePhoneAsync(host, 1);
@@ -367,7 +368,7 @@ public sealed class CoachingTrustTests
     [PostgresFact]
     public async Task Today_ConcurrentDrillSelectionsUseOneActiveGoal()
     {
-        await using var host = await ConnectorTestHost.StartAsync();
+        await using var host = await ConnectorTestHost.StartWebAsync();
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
         foreach (var id in Enumerable.Range(1, 4))
@@ -396,7 +397,7 @@ public sealed class CoachingTrustTests
     public async Task ManualZero_RemainsReported()
     {
         var ollama = new RecordingOllama();
-        await using var host = await ConnectorTestHost.StartAsync(ollamaHandler: ollama);
+        await using var host = await ConnectorTestHost.StartWebAsync(ollamaHandler: ollama);
         await SaveManualAsync(host, new() { ["Session.EnergyLevel"] = "0" });
         await AskAsync(host, "summary");
         Assert.Contains("Average reported energy level: 0.0/10 across 1 reported session(s)", ollama.Prompt);
@@ -407,7 +408,7 @@ public sealed class CoachingTrustTests
     [Fact]
     public async Task InvalidManualSession_PreservesSelectionsWithoutSaving()
     {
-        await using var host = await ConnectorTestHost.StartAsync();
+        await using var host = await ConnectorTestHost.StartWebAsync();
         var html = await SaveManualAsync(host, new()
         {
             ["Session.DurationMinutes"] = "0", ["Session.EnergyLevel"] = "8",
@@ -472,7 +473,7 @@ public sealed class CoachingTrustTests
     [InlineData(7)]
     public async Task PainAdvice_DoesNotDiagnoseOrClearPlay(int? pain)
     {
-        await using var host = await ConnectorTestHost.StartAsync();
+        await using var host = await ConnectorTestHost.StartWebAsync();
         await host.SeedAsync(AnalysedFixture(1, "drift"));
         if (pain.HasValue)
             await SaveManualAsync(host, new() { ["Session.ElbowPain"] = pain.Value.ToString() });
@@ -503,7 +504,7 @@ public sealed class CoachingTrustTests
     public async Task UnverifiedHistory_IsExcludedFromCoachingAndLabelledInPages()
     {
         var ollama = new UnavailableOllama();
-        await using var host = await ConnectorTestHost.StartAsync(ollamaHandler: ollama);
+        await using var host = await ConnectorTestHost.StartWebAsync(ollamaHandler: ollama);
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
         var goal = new DevelopmentGoal
@@ -547,7 +548,7 @@ public sealed class CoachingTrustTests
     public async Task ManualLinkedValue_IsReportedByTheWritePath()
     {
         var ollama = new RecordingOllama();
-        await using var host = await ConnectorTestHost.StartAsync(ollamaHandler: ollama);
+        await using var host = await ConnectorTestHost.StartWebAsync(ollamaHandler: ollama);
         await host.SeedAsync(ConnectorTestHost.Workout(1));
         await SaveManualAsync(host, new()
         {
@@ -571,7 +572,7 @@ public sealed class CoachingTrustTests
     {
         const string previousMigration = "20260822220020_AddCoachChatHistory";
         var ollama = new RecordingOllama();
-        await using var host = await ConnectorTestHost.StartAsync(ollamaHandler: ollama);
+        await using var host = await ConnectorTestHost.StartWebAsync(ollamaHandler: ollama);
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
         var migrator = db.GetService<IMigrator>();
@@ -616,7 +617,8 @@ public sealed class CoachingTrustTests
         var error = await Assert.ThrowsAsync<PostgresException>(() => migrator.MigrateAsync(previousMigration));
         Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
         Assert.Contains("feedback provenance", error.MessageText);
-        // Newer migrations can already have rolled back; only read the column under test.
+        // Newer migrations can already have rolled back; restore the current journal schema first.
+        await migrator.MigrateAsync();
         Assert.True(await db.Sessions.AnyAsync(s => s.ExternalWorkoutId == 2 && s.EnergyLevel == null));
     }
 
@@ -624,7 +626,7 @@ public sealed class CoachingTrustTests
     [PostgresFact]
     public async Task Migration_PracticeFocusPreventsLossyRollback()
     {
-        await using var host = await ConnectorTestHost.StartAsync();
+        await using var host = await ConnectorTestHost.StartWebAsync();
         await PostFormAsync(host, "/", "/?handler=Focus", new() { ["drillId"] = "serve" });
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
@@ -641,6 +643,7 @@ public sealed class CoachingTrustTests
             () => migrator.MigrateAsync("20260915061206_AddDiagnosticBatches"));
         Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
         Assert.Contains("practice focus", error.MessageText);
+        await migrator.MigrateAsync();
         Assert.Equal(goal.Id, (await db.Sessions.AsNoTracking().SingleAsync()).SkippedGoalId);
     }
 
@@ -665,11 +668,7 @@ public sealed class CoachingTrustTests
     private static async Task<string> PostFormAsync(
         ConnectorTestHost host, string formRoute, string postRoute, Dictionary<string, string> fields)
     {
-        var form = await host.Client.GetStringAsync(formRoute);
-        var token = Regex.Match(form, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"");
-        Assert.True(token.Success, "The real Razor form must issue an antiforgery token.");
-        fields["__RequestVerificationToken"] = WebUtility.HtmlDecode(token.Groups[1].Value);
-        using var response = await host.Client.PostAsync(postRoute, new FormUrlEncodedContent(fields));
+        using var response = await ConnectorTestHost.SubmitAsync(host.Client, formRoute, postRoute, fields);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return await response.Content.ReadAsStringAsync();
     }

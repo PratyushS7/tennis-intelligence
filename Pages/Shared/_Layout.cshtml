@@ -1,4 +1,5 @@
 ﻿<!DOCTYPE html>
+@inject TennisIntelligence.Security.PlayerScope Player
 <html lang="en">
 <head>
     <meta charset="utf-8" />
@@ -52,13 +53,17 @@
     var currentPage = ViewContext.RouteData.Values["page"]?.ToString() ?? "";
     var quickLog = ViewData["QuickLog"] is true;
     var practicePage = currentPage is "/Index" or "/History";
+    var signedIn = User.Identity?.IsAuthenticated == true;
+    var accountPage = currentPage is "/Login" or "/Join" or "/Profile" or "/Invite";
 }
-<body class="@(practicePage ? "practice-page" : null)">
+<body class="@(practicePage || accountPage ? "practice-page" : null)">
     <!-- Top nav (visible on desktop, hidden on mobile) -->
     <header class="d-none d-md-block">
         <nav class="navbar navbar-expand-md navbar-dark bg-success shadow-sm mb-3">
             <div class="container">
                 <a class="navbar-brand text-white fw-bold" asp-page="/Index">🎾 Tennis Intelligence</a>
+                @if (signedIn)
+                {
                 <div class="navbar-collapse collapse d-md-inline-flex justify-content-between">
                     <ul class="navbar-nav flex-grow-1">
                         <li class="nav-item">
@@ -81,14 +86,24 @@
                                 📊 More
                             </a>
                             <ul class="dropdown-menu">
+                                <li><a class="dropdown-item" asp-page="/Profile">My profile</a></li>
                                 <li><a class="dropdown-item" asp-page="/LogSession">Detailed log</a></li>
                                 <li><a class="dropdown-item" asp-page="/Insights">📈 Insights</a></li>
-                                <li><a class="dropdown-item" asp-page="/Imports">⌚ Imports</a></li>
-                                <li><a class="dropdown-item" asp-page="/Diagnostics">Diagnostics</a></li>
+                                @if (Player.IsOwner)
+                                {
+                                    <li><a class="dropdown-item" asp-page="/Imports">⌚ Imports</a></li>
+                                    <li><a class="dropdown-item" asp-page="/Diagnostics">Diagnostics</a></li>
+                                }
+                                <li>
+                                    <form method="post" asp-page="/Profile" asp-page-handler="Logout">
+                                        <button class="dropdown-item">Sign out</button>
+                                    </form>
+                                </li>
                             </ul>
                         </li>
                     </ul>
                 </div>
+                }
             </div>
         </nav>
     </header>
@@ -103,6 +118,10 @@
             </svg>
             Tennis Intelligence
         </a>
+        @if (signedIn)
+        {
+            <a asp-page="/Profile" class="profile-link">My profile</a>
+        }
     </header>
 
     <div class="container mobile-container">
@@ -117,6 +136,8 @@
         </div>
     </footer>
 
+    @if (signedIn)
+    {
     <!-- Bottom navigation for mobile -->
     <nav class="mobile-bottom-nav d-md-none" aria-label="Main">
         <a asp-page="/Index" class="bottom-nav-item" aria-current="@(currentPage == "/Index" && !quickLog ? "page" : null)">
@@ -146,12 +167,20 @@
                 <a asp-page="/Goals">Goals</a>
                 <a asp-page="/Coach">Coach</a>
                 <a asp-page="/Insights">Insights</a>
-                <a asp-page="/Imports">Imports</a>
-                <a asp-page="/Diagnostics">Diagnostics</a>
+                @if (Player.IsOwner)
+                {
+                    <a asp-page="/Imports">Imports</a>
+                    <a asp-page="/Diagnostics">Diagnostics</a>
+                }
+                <a asp-page="/Profile">My profile</a>
+                <form method="post" asp-page="/Profile" asp-page-handler="Logout">
+                    <button>Sign out</button>
+                </form>
             </div>
             <button type="button" class="btn btn-light w-100 mt-2" data-bs-dismiss="offcanvas">Close</button>
         </div>
     </div>
+    }
 
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>

@@ -13,16 +13,19 @@ public sealed class IndexModel : PageModel
 {
     private readonly TennisDbContext _db;
     private readonly PracticeService _practice;
+    private readonly PlayerAccountService _accounts;
     private readonly TimeProvider _clock;
 
     /// <summary>Uses the same goals, sessions and clock as the rest of the website.</summary>
     public IndexModel(
         TennisDbContext db,
         PracticeService practice,
+        PlayerAccountService accounts,
         TimeProvider clock)
     {
         _db = db;
         _practice = practice;
+        _accounts = accounts;
         _clock = clock;
     }
 
@@ -37,7 +40,8 @@ public sealed class IndexModel : PageModel
     public int TotalSessions { get; set; }
     public int CurrentStreak { get; set; }
     public int ThisWeekCount { get; set; }
-    public int WeeklyGoal { get; set; } = 3;
+    public PlayerPreferences Preferences { get; private set; } = new();
+    public int WeeklyGoal => Preferences.SessionsPerWeek ?? 3;
     public double? AvgEnergy { get; set; }
     public double AvgElbowPain { get; set; }
     public double AvgShoulderTightness { get; set; }
@@ -89,6 +93,7 @@ public sealed class IndexModel : PageModel
         var now = _clock.GetUtcNow();
         var zone = UserTimeZone.Resolve(Request);
         var today = TimeZoneInfo.ConvertTime(now, zone).Date;
+        Preferences = await _accounts.PreferencesAsync(ct);
         ActiveGoals = await _practice.ActiveGoals.AsNoTracking().ToListAsync(ct);
         var history = _db.Sessions.Include(s => s.GoalCheckIns.Where(c => c.Goal.Status == GoalStatuses.Active));
         var sessions = await PracticeService.CalendarAsync(history, zone, ct);

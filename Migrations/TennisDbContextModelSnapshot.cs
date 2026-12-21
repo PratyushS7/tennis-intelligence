@@ -35,6 +35,10 @@ namespace TennisIntelligence.Migrations
                         .HasMaxLength(16000)
                         .HasColumnType("character varying(16000)");
 
+                    b.Property<Guid>("PlayerId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -44,6 +48,8 @@ namespace TennisIntelligence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("PlayerId");
 
                     b.HasIndex("Timestamp");
 
@@ -80,6 +86,10 @@ namespace TennisIntelligence.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<Guid>("PlayerId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -364,15 +374,21 @@ namespace TennisIntelligence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<Guid>("PlayerId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
                     b.Property<int>("SessionId")
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SessionId");
-
                     b.HasIndex("GoalId", "SessionId")
                         .IsUnique();
+
+                    b.HasIndex("PlayerId", "GoalId");
+
+                    b.HasIndex("PlayerId", "SessionId");
 
                     b.ToTable("GoalCheckIns");
                 });
@@ -457,16 +473,76 @@ namespace TennisIntelligence.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
+                    b.Property<Guid>("PlayerId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("Timestamp")
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("PlayerId");
 
                     b.HasIndex("Timestamp");
 
                     b.HasIndex("Action", "Timestamp");
 
                     b.ToTable("InteractionLogs");
+                });
+
+            modelBuilder.Entity("TennisIntelligence.Models.PlayerAccount", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Level")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<string>("PasswordHash")
+                        .HasColumnType("text");
+
+                    b.Property<string>("PracticeStyle")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<int?>("SessionsPerWeek")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Username")
+                        .IsUnique();
+
+                    b.ToTable("Players");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000001"),
+                            Username = "owner"
+                        });
+                });
+
+            modelBuilder.Entity("TennisIntelligence.Models.PlayerInvitation", b =>
+                {
+                    b.Property<string>("Digest")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Digest");
+
+                    b.ToTable("Invitations");
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.Session", b =>
@@ -544,6 +620,10 @@ namespace TennisIntelligence.Migrations
                     b.Property<string>("PlayStyle")
                         .HasColumnType("text");
 
+                    b.Property<Guid>("PlayerId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
                     b.Property<int?>("SessionRating")
                         .HasColumnType("integer");
 
@@ -565,9 +645,30 @@ namespace TennisIntelligence.Migrations
                         .IsUnique()
                         .HasFilter("\"ExternalWorkoutId\" IS NOT NULL");
 
-                    b.HasIndex("SkippedGoalId");
+                    b.HasIndex("PlayerId", "SkippedGoalId");
 
-                    b.ToTable("Sessions");
+                    b.ToTable("Sessions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Sessions_OwnerWorkout", "\"ExternalWorkoutId\" IS NULL OR \"PlayerId\" = '00000000-0000-0000-0000-000000000001'");
+                        });
+                });
+
+            modelBuilder.Entity("TennisIntelligence.Models.CoachChatEntry", b =>
+                {
+                    b.HasOne("TennisIntelligence.Models.PlayerAccount", null)
+                        .WithMany()
+                        .HasForeignKey("PlayerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TennisIntelligence.Models.DevelopmentGoal", b =>
+                {
+                    b.HasOne("TennisIntelligence.Models.PlayerAccount", null)
+                        .WithMany()
+                        .HasForeignKey("PlayerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.ExternalBodyMeasurement", b =>
@@ -605,21 +706,38 @@ namespace TennisIntelligence.Migrations
 
             modelBuilder.Entity("TennisIntelligence.Models.GoalCheckIn", b =>
                 {
+                    b.HasOne("TennisIntelligence.Models.PlayerAccount", null)
+                        .WithMany()
+                        .HasForeignKey("PlayerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("TennisIntelligence.Models.DevelopmentGoal", "Goal")
                         .WithMany("CheckIns")
-                        .HasForeignKey("GoalId")
+                        .HasForeignKey("PlayerId", "GoalId")
+                        .HasPrincipalKey("PlayerId", "Id")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
                     b.HasOne("TennisIntelligence.Models.Session", "Session")
                         .WithMany("GoalCheckIns")
-                        .HasForeignKey("SessionId")
+                        .HasForeignKey("PlayerId", "SessionId")
+                        .HasPrincipalKey("PlayerId", "Id")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
                     b.Navigation("Goal");
 
                     b.Navigation("Session");
+                });
+
+            modelBuilder.Entity("TennisIntelligence.Models.InteractionLog", b =>
+                {
+                    b.HasOne("TennisIntelligence.Models.PlayerAccount", null)
+                        .WithMany()
+                        .HasForeignKey("PlayerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.Session", b =>
@@ -629,10 +747,17 @@ namespace TennisIntelligence.Migrations
                         .HasForeignKey("ExternalWorkoutId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("TennisIntelligence.Models.PlayerAccount", null)
+                        .WithMany()
+                        .HasForeignKey("PlayerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("TennisIntelligence.Models.DevelopmentGoal", "SkippedGoal")
                         .WithMany()
-                        .HasForeignKey("SkippedGoalId")
-                        .OnDelete(DeleteBehavior.SetNull);
+                        .HasForeignKey("PlayerId", "SkippedGoalId")
+                        .HasPrincipalKey("PlayerId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("ExternalWorkout");
 

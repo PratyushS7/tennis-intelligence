@@ -1,12 +1,27 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using TennisIntelligence.Models;
+using TennisIntelligence.Security;
 
 namespace TennisIntelligence.Data;
 
+/// <summary>Scopes the journal to a signed-in player and the legacy device data to its owner.</summary>
 public sealed class TennisDbContext : DbContext
 {
-    public TennisDbContext(DbContextOptions<TennisDbContext> options) : base(options) { }
+    private const string PlayerKey = "PlayerId";
+    private readonly PlayerScope _player;
+    internal Guid PlayerId => _player.Id;
+    internal bool IsOwner => _player.IsOwner;
+
+    /// <summary>The connector binds its scope after checking the device key, not when DI creates the context.</summary>
+    public TennisDbContext(DbContextOptions<TennisDbContext> options, PlayerScope player) : base(options)
+    {
+        _player = player;
+        SavingChanges += (_, _) => ApplyOwnership();
+    }
+
+    internal DbSet<PlayerAccount> Players => Set<PlayerAccount>();
+    internal DbSet<PlayerInvitation> Invitations => Set<PlayerInvitation>();
 
     public DbSet<Session> Sessions => Set<Session>();
     public DbSet<InteractionLog> InteractionLogs => Set<InteractionLog>();
@@ -19,7 +34,7 @@ public sealed class TennisDbContext : DbContext
     public DbSet<CoachChatEntry> CoachChatEntries => Set<CoachChatEntry>();
     public DbSet<DiagnosticBatch> DiagnosticBatches => Set<DiagnosticBatch>();
 
-    /// <summary>Serializes the active-goal limit and name check across the two creation forms.</summary>
+    /// <summary>Serializes both goal forms for one player without locking other journals.</summary>
     internal async Task<IDbContextTransaction?> BeginGoalCreationAsync(CancellationToken ct)
     {
         if (!Database.IsRelational()) return null;
@@ -27,7 +42,8 @@ public sealed class TennisDbContext : DbContext
         var transaction = await Database.BeginTransactionAsync(ct);
         try
         {
-            await Database.ExecuteSqlRawAsync("LOCK TABLE \"DevelopmentGoals\" IN SHARE ROW EXCLUSIVE MODE", ct);
+            await Database.ExecuteSqlInterpolatedAsync(
+                $"""SELECT 1 FROM "Players" WHERE "Id" = {PlayerId} FOR UPDATE""", ct);
             return transaction;
         }
         catch
@@ -37,8 +53,58 @@ public sealed class TennisDbContext : DbContext
         }
     }
 
+    /// <summary>Assigns new rows to the current player and rejects changes to existing ownership.</summary>
+    private void ApplyOwnership()
+    {
+        foreach (var entry in ChangeTracker.Entries())
+        {
+            if (entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted)) continue;
+            if (entry.Metadata.FindProperty(PlayerKey) is not null)
+            {
+                var key = entry.Property(PlayerKey);
+                if (PlayerId == Guid.Empty)
+                    throw new UnauthorizedAccessException("A player is required to save a journal entry.");
+                if (entry.State == EntityState.Added)
+                    key.CurrentValue = PlayerId;
+                else if (key.IsModified || !Equals(key.CurrentValue, PlayerId) || !Equals(key.OriginalValue, PlayerId))
+                    throw new UnauthorizedAccessException("A journal entry cannot change owners.");
+            }
+            if (!IsOwner && entry.Entity is ImportBatch or ExternalWorkout or ExternalDailySummary
+                or ExternalBodyMeasurement or DiagnosticBatch or Session { ExternalWorkoutId: not null })
+                throw new UnauthorizedAccessException("Only the paired owner can write device data.");
+        }
+    }
+
+    /// <summary>PlayerId is never accepted from a form or returned as part of the domain model.</summary>
+    private void ScopeToPlayer<TEntity>(ModelBuilder modelBuilder) where TEntity : class
+    {
+        var entity = modelBuilder.Entity<TEntity>();
+        entity.Property<Guid>(PlayerKey).ValueGeneratedNever().IsConcurrencyToken();
+        entity.HasOne<PlayerAccount>().WithMany().HasForeignKey(PlayerKey).OnDelete(DeleteBehavior.Restrict);
+        entity.HasQueryFilter(e => PlayerId != Guid.Empty && EF.Property<Guid>(e, PlayerKey) == PlayerId);
+    }
+
+    /// <summary>Enforces same-player links even when a check-in references an existing goal by ID.</summary>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<PlayerAccount>(entity =>
+        {
+            entity.HasIndex(p => p.Username).IsUnique();
+            entity.HasData(new PlayerAccount { Id = PlayerAccount.OwnerId, Username = PlayerAccount.OwnerName });
+            entity.HasQueryFilter(p => p.Id == PlayerId);
+        });
+        modelBuilder.Entity<PlayerInvitation>();
+        ScopeToPlayer<Session>(modelBuilder);
+        ScopeToPlayer<DevelopmentGoal>(modelBuilder);
+        ScopeToPlayer<GoalCheckIn>(modelBuilder);
+        ScopeToPlayer<CoachChatEntry>(modelBuilder);
+        ScopeToPlayer<InteractionLog>(modelBuilder);
+        modelBuilder.Entity<ImportBatch>().HasQueryFilter(_ => IsOwner);
+        modelBuilder.Entity<ExternalWorkout>().HasQueryFilter(_ => IsOwner);
+        modelBuilder.Entity<ExternalDailySummary>().HasQueryFilter(_ => IsOwner);
+        modelBuilder.Entity<ExternalBodyMeasurement>().HasQueryFilter(_ => IsOwner);
+        modelBuilder.Entity<DiagnosticBatch>().HasQueryFilter(_ => IsOwner);
+
         modelBuilder.Entity<Session>(entity =>
         {
             entity.HasKey(e => e.Id);
@@ -69,8 +135,11 @@ public sealed class TennisDbContext : DbContext
                   .OnDelete(DeleteBehavior.SetNull);
             entity.HasOne(e => e.SkippedGoal)
                   .WithMany()
-                  .HasForeignKey(e => e.SkippedGoalId)
-                  .OnDelete(DeleteBehavior.SetNull);
+                  .HasForeignKey(PlayerKey, nameof(Session.SkippedGoalId))
+                  .HasPrincipalKey(PlayerKey, nameof(DevelopmentGoal.Id))
+                  .OnDelete(DeleteBehavior.Restrict);
+            entity.ToTable("Sessions", table => table.HasCheckConstraint("CK_Sessions_OwnerWorkout",
+                $"\"ExternalWorkoutId\" IS NULL OR \"PlayerId\" = '{PlayerAccount.OwnerId}'"));
         });
 
         modelBuilder.Entity<InteractionLog>(entity =>
@@ -86,7 +155,8 @@ public sealed class TennisDbContext : DbContext
             entity.HasIndex(e => e.Status);
             entity.HasMany(e => e.CheckIns)
                   .WithOne(c => c.Goal)
-                  .HasForeignKey(c => c.GoalId)
+                  .HasForeignKey(PlayerKey, nameof(GoalCheckIn.GoalId))
+                  .HasPrincipalKey(PlayerKey, nameof(DevelopmentGoal.Id))
                   .OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -96,7 +166,8 @@ public sealed class TennisDbContext : DbContext
             entity.HasIndex(e => new { e.GoalId, e.SessionId }).IsUnique();
             entity.HasOne(e => e.Session)
                   .WithMany(s => s.GoalCheckIns)
-                  .HasForeignKey(e => e.SessionId)
+                  .HasForeignKey(PlayerKey, nameof(GoalCheckIn.SessionId))
+                  .HasPrincipalKey(PlayerKey, nameof(Session.Id))
                   .OnDelete(DeleteBehavior.Cascade);
         });
 

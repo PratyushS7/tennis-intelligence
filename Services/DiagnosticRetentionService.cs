@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using TennisIntelligence.Models;
+using TennisIntelligence.Security;
 
 namespace TennisIntelligence.Services;
 
@@ -20,6 +22,7 @@ internal sealed class DiagnosticRetentionService(
             try
             {
                 using var scope = scopes.CreateScope();
+                scope.ServiceProvider.GetRequiredService<PlayerScope>().TryBind(PlayerAccount.OwnerId);
                 await scope.ServiceProvider.GetRequiredService<DiagnosticService>().PruneAsync(stoppingToken);
             }
             catch (NpgsqlException)

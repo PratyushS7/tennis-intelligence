@@ -1,0 +1,391 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using TennisIntelligence.Connectors;
+using TennisIntelligence.Data;
+using TennisIntelligence.Services;
+using static TennisIntelligence.Tests.ConnectorTestHost;
+
+namespace TennisIntelligence.Tests;
+
+/// <summary>Exercises invitations, sign-in and journal isolation through independent browser cookie jars.</summary>
+public sealed class PlayerAccountTests
+{
+    private const string Passphrase = "synthetic tennis test phrase";
+
+    /// <summary>Verifies private pages and owner-only operations require the correct signed-in identity.</summary>
+    [Fact]
+    public async Task PrivatePages_RequireLoginAndKeepDeviceActionsOwnerOnly()
+    {
+        await using var host = await StartWebAsync();
+        using var browser = Browser(host);
+        foreach (var route in new[] { "/", "/History", "/Profile", "/Invite", "/Coach", "/Imports", "/Diagnostics" })
+        {
+            using var response = await browser.GetAsync(route);
+            Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+            Assert.Contains("/Login", response.Headers.Location?.OriginalString);
+        }
+        using var denied = await browser.PostAsync("/?handler=QuickLog", new FormUrlEncodedContent([]));
+        Assert.Equal(HttpStatusCode.Redirect, denied.StatusCode);
+        await EnrollAsync(host, browser, "visitor");
+        foreach (var route in new[] { "/Invite", "/Imports", "/Diagnostics" })
+        {
+            using var response = await browser.GetAsync(route);
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            using var mutation = await SubmitAsync(browser, "/Profile", route, new());
+            Assert.Equal(HttpStatusCode.Forbidden, mutation.StatusCode);
+        }
+        using var noToken = await browser.PostAsync("/Profile?handler=Logout", new FormUrlEncodedContent([]));
+        Assert.Equal(HttpStatusCode.BadRequest, noToken.StatusCode);
+        using var device = await browser.GetAsync("/api/connectors/workouts");
+        Assert.Equal(HttpStatusCode.Unauthorized, device.StatusCode);
+        browser.DefaultRequestHeaders.Add(ConnectorOptions.ApiKeyHeader, ApiKey);
+        using var mismatch = await browser.GetAsync("/api/connectors/workouts");
+        Assert.Equal(HttpStatusCode.Forbidden, mismatch.StatusCode);
+    }
+
+    /// <summary>Verifies credentials and the initial focus persist while profile edits leave goals alone.</summary>
+    [Fact]
+    public async Task Onboarding_RestoresOnlyTheSignedInPlayersProfileAndJournal()
+    {
+        await using var host = await StartWebAsync();
+        using var a = Browser(host);
+        using var b = Browser(host);
+        await EnrollAsync(host, a, "Player.One");
+        await EnrollAsync(host, b, "player-two");
+        using var invalid = await SubmitAsync(a, "/Profile", "/Profile", Profile("invalid", "8", "Rally", "No goal"));
+        Assert.Contains("validation-summary-errors", await invalid.Content.ReadAsStringAsync());
+        using var missingGoal = await SubmitAsync(a, "/Profile", "/Profile", Profile("Beginner", "2", "Solo drills", ""));
+        Assert.Contains("Choose one goal", await missingGoal.Content.ReadAsStringAsync());
+        Assert.DoesNotContain("Weekly goal: 2", await a.GetStringAsync("/"));
+
+        var first = await SetUpAsync(a, "First focus");
+        var second = await SetUpAsync(b, "First focus");
+        Assert.NotEqual(first, second);
+        await LogAsync(a, first, "One private reminder");
+        await LogAsync(b, second, "Other private reminder");
+        using var edit = await SubmitAsync(a, "/Profile", "/Profile", Profile("Advanced", "4", "Match play", ""));
+        Assert.Equal(HttpStatusCode.Redirect, edit.StatusCode);
+        using var logout = await SubmitAsync(a, "/Profile", "/Profile?handler=Logout", new());
+        Assert.Equal("/Login", logout.Headers.Location?.OriginalString);
+        using var signedOut = await a.GetAsync("/History");
+        Assert.Equal(HttpStatusCode.Redirect, signedOut.StatusCode);
+        using var badLogin = await SubmitAsync(a, "/Login", "/Login", new()
+        {
+            ["Username"] = "player.one",
+            ["Password"] = "not the correct passphrase"
+        });
+        Assert.Contains("username or password is incorrect", await badLogin.Content.ReadAsStringAsync());
+        using var login = await SubmitAsync(a, "/Login", "/Login", new()
+        {
+            ["Username"] = "player.one",
+            ["Password"] = Passphrase,
+            ["ReturnUrl"] = "https://example.invalid/not-local"
+        });
+        Assert.Equal("/", login.Headers.Location?.OriginalString);
+        var today = await a.GetStringAsync("/");
+        Assert.Contains("Advanced", today);
+        Assert.Contains("Weekly goal: 4 sessions", today);
+        Assert.Contains("Match play", today);
+        Assert.Contains("One private reminder", today);
+        Assert.DoesNotContain("Other private reminder", today);
+        Assert.Contains("Weekly goal: 2 sessions", await b.GetStringAsync("/"));
+        Assert.DoesNotContain("One private reminder", await b.GetStringAsync("/History"));
+        Assert.DoesNotContain("First focus", await host.Client.GetStringAsync("/Goals"));
+        Assert.DoesNotContain("First focus", await host.Client.GetStringAsync("/History"));
+    }
+
+    /// <summary>Verifies a saved coaching link cannot display another player's goal after sign-out.</summary>
+    [Fact]
+    public async Task Coach_ResolvesGoalLinksInTheCurrentJournal()
+    {
+        await using var host = await StartWebAsync();
+        using var browser = Browser(host);
+        await EnrollAsync(host, browser, "partner");
+        var goal = await SetUpAsync(browser, "Personal return cue");
+        var detail = await browser.GetStringAsync($"/GoalDetail/{goal}");
+        var link = Regex.Match(detail, "href=\"(/Coach\\?goalId=\\d+)\"");
+        Assert.True(link.Success);
+        Assert.DoesNotContain("/Coach?prompt=", detail);
+        var url = link.Groups[1].Value;
+        Assert.Contains("Personal return cue", await browser.GetStringAsync(url));
+        using var logout = await SubmitAsync(browser, "/Profile", "/Profile?handler=Logout", new());
+        await SignInOwnerAsync(browser);
+        Assert.DoesNotContain("Personal return cue", await browser.GetStringAsync(url));
+        Assert.DoesNotContain("Personal return cue", await browser.GetStringAsync("/Coach?prompt=Personal%20return%20cue"));
+    }
+
+    /// <summary>Verifies a player can update preferences after their last goal is complete.</summary>
+    [Fact]
+    public async Task Profile_EditingAfterCompletionDoesNotCreateAReplacementGoal()
+    {
+        await using var host = await StartWebAsync();
+        using var browser = Browser(host);
+        await EnrollAsync(host, browser, "partner");
+        var goal = await SetUpAsync(browser, "Finish this goal");
+        using var complete = await SubmitAsync(browser, "/Goals", $"/Goals?handler=Complete&id={goal}", new());
+        Assert.Equal(HttpStatusCode.Redirect, complete.StatusCode);
+        using var edit = await SubmitAsync(browser, "/Profile", "/Profile", Profile("Advanced", "4", "Match play", ""));
+        Assert.Equal("/", edit.Headers.Location?.OriginalString);
+        var today = await browser.GetStringAsync("/");
+        Assert.Contains("Weekly goal: 4 sessions", today);
+        Assert.Contains("Log without a goal", today);
+        Assert.DoesNotContain("Finish this goal", today);
+    }
+
+    /// <summary>Verifies a closed goal leaves a recoverable draft without transferring its note to another goal.</summary>
+    [Fact]
+    public async Task DetailedLog_GoalClosedInAnotherTabPreservesTheRemainingDraft()
+    {
+        await using var host = await StartWebAsync();
+        using var browser = Browser(host);
+        await EnrollAsync(host, browser, "partner");
+        var closed = await SetUpAsync(browser, "Early preparation");
+        using var add = await SubmitAsync(browser, "/", "/?handler=Focus", new() { ["Cue"] = "Footwork" });
+        var active = Regex.Match(await browser.GetStringAsync("/"), "href=\"/GoalDetail/(\\d+)\"").Groups[1].Value;
+        Assert.NotEmpty(active);
+        using var archive = await SubmitAsync(browser, "/Goals", $"/Goals?handler=Archive&id={closed}", new());
+        using var draft = await SubmitAsync(browser, "/LogSession", "/LogSession", new()
+        {
+            ["Session.DurationMinutes"] = "55",
+            ["Session.Notes"] = "Keep the session draft",
+            ["GoalCheckIns[0].GoalId"] = closed,
+            ["GoalCheckIns[0].WorkedOnIt"] = "true",
+            ["GoalCheckIns[0].Note"] = "Preparation note",
+            ["GoalCheckIns[1].GoalId"] = active,
+            ["GoalCheckIns[1].WorkedOnIt"] = "true",
+            ["GoalCheckIns[1].HowItFelt"] = "Clicked",
+            ["GoalCheckIns[1].Note"] = "Footwork note"
+        });
+        Assert.Equal(HttpStatusCode.OK, draft.StatusCode);
+        var page = await draft.Content.ReadAsStringAsync();
+        Assert.Contains("no longer active", page);
+        Assert.Contains("Keep the session draft", page);
+        Assert.Contains("Preparation note", page);
+        Assert.Contains("value=\"Footwork note\"", page);
+        Assert.DoesNotContain("value=\"Preparation note\"", page);
+        Assert.Contains("Your first hit goes here", await browser.GetStringAsync("/History"));
+    }
+
+    /// <summary>Verifies foreign goals, sessions and workouts cannot be viewed, linked or modified.</summary>
+    [Fact]
+    public async Task Journal_ForeignReferencesAreRejectedWithoutChangingEitherJournal()
+    {
+        await using var host = await StartWebAsync();
+        await host.SeedAsync(Workout(1));
+        using var saved = await host.Client.PostAsJsonAsync("/api/connectors/session-log",
+            new SessionLogRequest(1, 4, [], "Serve"));
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        using var ownerGoal = await SubmitAsync(host.Client, "/", "/?handler=Focus", new() { ["Cue"] = "Owners target" });
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
+        var goal = await db.DevelopmentGoals.SingleAsync();
+        var hit = await db.Sessions.SingleAsync();
+        using var player = Browser(host);
+        await EnrollAsync(host, player, "visitor");
+        var ownId = await SetUpAsync(player, "Personal target");
+        await LogAsync(player, ownId, "My own entry");
+
+        using var detail = await player.GetAsync($"/GoalDetail/{goal.Id}");
+        Assert.Equal("/Goals", detail.Headers.Location?.OriginalString);
+        foreach (var post in new[] { $"/Goals?handler=Complete&id={goal.Id}", $"/Goals?handler=Archive&id={goal.Id}",
+                                     $"/History?handler=Delete&id={hit.Id}" })
+        {
+            using var rejected = await SubmitAsync(player, "/History", post, new());
+            Assert.Equal(HttpStatusCode.NotFound, rejected.StatusCode);
+        }
+        using var quick = await SubmitAsync(player, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        {
+            ["QuickGoalId"] = goal.Id.ToString(),
+            ["QuickFeeling"] = "Clicked"
+        });
+        Assert.Contains("no longer active", await quick.Content.ReadAsStringAsync());
+        using var check = await SubmitAsync(player, "/LogSession", "/LogSession", new()
+        {
+            ["Session.DurationMinutes"] = "35",
+            ["GoalCheckIns[0].GoalId"] = goal.Id.ToString(),
+            ["GoalCheckIns[0].WorkedOnIt"] = "true"
+        });
+        Assert.Equal(HttpStatusCode.NotFound, check.StatusCode);
+        using var link = await SubmitAsync(player, "/LogSession", "/LogSession", new()
+        {
+            ["Session.DurationMinutes"] = "35",
+            ["Session.ExternalWorkoutId"] = "1"
+        });
+        Assert.Equal(HttpStatusCode.NotFound, link.StatusCode);
+        Assert.Contains("1 session recorded", await player.GetStringAsync("/History"));
+        Assert.Contains("Owners target", await host.Client.GetStringAsync("/"));
+        Assert.Single(await db.Sessions.AsNoTracking().ToListAsync());
+        Assert.Empty(await db.GoalCheckIns.AsNoTracking().ToListAsync());
+    }
+
+    /// <summary>Verifies rejected enrollment does not consume the code and successful enrollment does.</summary>
+    [Fact]
+    public async Task Invitations_RejectReservedNamesExpiredCodesAndReuse()
+    {
+        var clock = new TestClock();
+        await using var host = await StartWebAsync(timeProvider: clock);
+        using var player = Browser(host);
+        using var other = Browser(host);
+        var code = await InviteAsync(host);
+        using var reserved = await SubmitAsync(player, "/Join", "/Join", Registration("OWNER", code));
+        Assert.Contains("Check the invitation", await reserved.Content.ReadAsStringAsync());
+        using var accepted = await SubmitAsync(player, "/Join", "/Join", Registration("first", code));
+        Assert.Equal("/Profile", accepted.Headers.Location?.OriginalString);
+        using var reused = await SubmitAsync(other, "/Join", "/Join", Registration("second", code));
+        Assert.Contains("Check the invitation", await reused.Content.ReadAsStringAsync());
+
+        var next = await InviteAsync(host);
+        using var duplicate = await SubmitAsync(other, "/Join", "/Join", Registration("FIRST", next));
+        Assert.Contains("Check the invitation", await duplicate.Content.ReadAsStringAsync());
+        clock.UtcNow = clock.UtcNow.AddHours(24);
+        using var expired = await SubmitAsync(other, "/Join", "/Join", Registration("second", next));
+        Assert.Contains("Check the invitation", await expired.Content.ReadAsStringAsync());
+        using var anonymous = await other.GetAsync("/");
+        Assert.Equal(HttpStatusCode.Redirect, anonymous.StatusCode);
+    }
+
+    /// <summary>Verifies an invitation can create only one committed account across concurrent browsers.</summary>
+    [PostgresFact]
+    public async Task Invitations_SimultaneousRedemptionsAdmitOnePlayer()
+    {
+        await using var host = await StartWebAsync();
+        using var first = Browser(host);
+        using var second = Browser(host);
+        var code = await InviteAsync(host);
+        var responses = await Task.WhenAll(
+            SubmitAsync(first, "/Join", "/Join", Registration("first", code)),
+            SubmitAsync(second, "/Join", "/Join", Registration("second", code)));
+        try
+        {
+            Assert.Single(responses, r => r.Headers.Location?.OriginalString == "/Profile");
+            Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK);
+            using var scope = host.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
+            Assert.Equal(1, await db.Database.SqlQuery<int>(
+                $"""SELECT COUNT(*)::int AS "Value" FROM "Players" WHERE "Username" <> 'owner'""").SingleAsync());
+        }
+        finally
+        {
+            foreach (var response in responses) response.Dispose();
+        }
+    }
+
+    /// <summary>Verifies an existing journal migrates to the owner, not to the first invited account.</summary>
+    [PostgresFact]
+    public async Task Migration_PreservesOwnersJournalAndDoesNotMergePlayersOnDowngrade()
+    {
+        const string before = "20261220150452_PracticeFocus";
+        await using var host = await StartWebAsync();
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(before);
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO "DevelopmentGoals" ("Id","Category","CreatedAt","Name","Status") VALUES
+                (87,'Technique','2026-09-04T00:00:00Z','Legacy goal','Active');
+            INSERT INTO "Sessions" ("Id","Date","CreatedAt","DurationMinutes","BreakdownAreas","BreakdownReasons",
+                "EnergyLevelSource","SessionTypeSource") VALUES
+                (89,'2026-09-05T00:00:00Z','2026-09-05T00:00:00Z',30,'','',0,0);
+            INSERT INTO "GoalCheckIns" ("GoalId","SessionId","HowItFelt","Note") VALUES (87,89,'Okay','Legacy reminder');
+            INSERT INTO "CoachChatEntries" ("Content","Role","Timestamp") VALUES
+                ('Legacy conversation','user','2026-09-05T00:00:00Z');
+            INSERT INTO "InteractionLogs" ("Action","PageName","Timestamp") VALUES
+                ('Legacy interaction','History','2026-09-05T00:00:00Z');
+            """);
+        await migrator.MigrateAsync();
+        Assert.Contains("Legacy reminder", await host.Client.GetStringAsync("/"));
+        Assert.Contains("Legacy goal", await host.Client.GetStringAsync("/History"));
+        Assert.Contains("Legacy conversation", await host.Client.GetStringAsync("/Coach"));
+        Assert.True(await db.InteractionLogs.AnyAsync(l => l.Action == "Legacy interaction"));
+
+        using var player = Browser(host);
+        await EnrollAsync(host, player, "newcomer");
+        var goal = await SetUpAsync(player, "Separate goal");
+        await LogAsync(player, goal, "Separate note");
+        foreach (var route in new[] { "/", "/History", "/Goals", "/Coach", "/Insights" })
+            Assert.DoesNotContain("Legacy ", await player.GetStringAsync(route));
+        using var chat = await SubmitAsync(player, "/Coach", "/Coach", new() { ["UserMessage"] = "New conversation" });
+        Assert.Equal(HttpStatusCode.Redirect, chat.StatusCode);
+        Assert.Contains("New conversation", await player.GetStringAsync("/Coach"));
+        Assert.DoesNotContain("New conversation", await host.Client.GetStringAsync("/Coach"));
+        using var clear = await SubmitAsync(player, "/Coach", "/Coach?handler=Clear", new());
+        Assert.Equal(HttpStatusCode.Redirect, clear.StatusCode);
+        Assert.DoesNotContain("New conversation", await player.GetStringAsync("/Coach"));
+        Assert.Contains("Legacy conversation", await host.Client.GetStringAsync("/Coach"));
+        var error = await Assert.ThrowsAsync<PostgresException>(() => migrator.MigrateAsync(before));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+        Assert.Contains("Separate note", await player.GetStringAsync("/History"));
+    }
+
+    /// <summary>Creates an empty cookie jar without automatically following access redirects.</summary>
+    private static HttpClient Browser(ConnectorTestHost host) =>
+        new(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = host.Client.BaseAddress };
+
+    /// <summary>Obtains a code through the owner-only form.</summary>
+    private static async Task<string> InviteAsync(ConnectorTestHost host)
+    {
+        using var invite = await SubmitAsync(host.Client, "/Invite", "/Invite", new());
+        Assert.Equal(HttpStatusCode.OK, invite.StatusCode);
+        Assert.True(invite.Headers.CacheControl?.NoStore);
+        var match = Regex.Match(await invite.Content.ReadAsStringAsync(), "id=\"inviteCode\"[^>]*value=\"([^\"]+)\"");
+        Assert.True(match.Success);
+        return match.Groups[1].Value;
+    }
+
+    /// <summary>Supplies only the enrollment form fields.</summary>
+    private static Dictionary<string, string> Registration(string username, string code) => new()
+    {
+        ["Code"] = code,
+        ["Username"] = username,
+        ["Password"] = Passphrase,
+        ["ConfirmPassword"] = Passphrase
+    };
+
+    /// <summary>Creates a real account via a fresh invitation.</summary>
+    private static async Task EnrollAsync(ConnectorTestHost host, HttpClient browser, string username)
+    {
+        var code = await InviteAsync(host);
+        using var result = await SubmitAsync(browser, "/Join", "/Join", Registration(username, code));
+        Assert.Equal("/Profile", result.Headers.Location?.OriginalString);
+    }
+
+    /// <summary>Supplies only practice preferences and a player-chosen cue.</summary>
+    private static Dictionary<string, string> Profile(string level, string weekly, string style, string cue) => new()
+    {
+        ["Preferences.Level"] = level,
+        ["Preferences.SessionsPerWeek"] = weekly,
+        ["Preferences.PracticeStyle"] = style,
+        ["Cue"] = cue
+    };
+
+    /// <summary>Reads the saved goal's ID from the player's real Today page.</summary>
+    private static async Task<string> SetUpAsync(HttpClient browser, string cue)
+    {
+        using var result = await SubmitAsync(browser, "/Profile", "/Profile", Profile("Beginner", "2", "Solo drills", cue));
+        Assert.Equal("/", result.Headers.Location?.OriginalString);
+        var home = await browser.GetStringAsync("/");
+        Assert.Contains(cue, home);
+        var link = Regex.Match(home, "href=\"/GoalDetail/(\\d+)\"");
+        Assert.True(link.Success);
+        return link.Groups[1].Value;
+    }
+
+    /// <summary>Saves a check-in and reminder through Quick log.</summary>
+    private static async Task LogAsync(HttpClient browser, string goal, string note)
+    {
+        using var result = await SubmitAsync(browser, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        {
+            ["QuickGoalId"] = goal,
+            ["QuickFeeling"] = "Okay",
+            ["QuickNote"] = note,
+            ["QuickDuration"] = "35"
+        });
+        Assert.Equal("/", result.Headers.Location?.OriginalString);
+    }
+}

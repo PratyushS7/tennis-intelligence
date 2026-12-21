@@ -27,6 +27,9 @@ body {
 
 /* ===== Mobile navigation ===== */
 .mobile-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   border-bottom: 1px solid var(--line);
   margin: 0 18px 16px;
   padding: 16px 0;
@@ -98,7 +101,16 @@ body {
   gap: 8px;
 }
 
-.more-links a {
+.mobile-brand .profile-link {
+  font-size: 14px;
+  min-height: 44px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.more-links a, .more-links button {
+  border: 0;
+  width: 100%;
   padding: 12px;
   background: var(--soft);
   border-radius: 12px;
@@ -418,10 +430,14 @@ html {
 .focus-picker h3, .quick-log legend { font-weight: 650; font-size: 15px; }
 .focus-picker h3 { margin: 18px 0 8px; }
 .quick-log { max-width: 540px; margin: auto; }
+.account { overflow-wrap: anywhere; }
+.account .validation-summary-valid { display: none; }
+.account .form-text { color: var(--muted); }
+.weekly-options { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .practice-panel .form-label { font-size: 14px; font-weight: 650; }
 .practice-panel :is(.form-control, .form-select) { min-height: 48px; font-size: 16px; border-radius: 12px; }
 
-.focus-option, .feeling-options label, .duration-options button {
+.focus-option, .feeling-options label, .duration-options button, .weekly-options label {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -440,8 +456,8 @@ html {
 .duration-options, .feeling-options { display: grid; gap: 8px; font-size: 14px; }
 .duration-options { grid-template-columns: repeat(3, 1fr); margin: 10px 0 18px; }
 .feeling-options { grid-template-columns: 1fr 1fr; }
-.feeling-options input:checked + label { color: white; background: var(--court); }
-.feeling-options input:focus-visible + label { outline: 3px solid #3973cf; outline-offset: 2px; }
+:is(.feeling-options, .weekly-options) input:checked + label { color: white; background: var(--court); }
+:is(.feeling-options, .weekly-options) input:focus-visible + label { outline: 3px solid #3973cf; outline-offset: 2px; }
 .journal-focus { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 8px; }
 .journal-focus a { font-weight: 700; color: var(--ink); }
 .journal-focus span { background: var(--soft); padding: 4px 10px; border-radius: 20px; font-size: 14px; }

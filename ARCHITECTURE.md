@@ -4,7 +4,19 @@
 
 Tennis Intelligence follows a **goal-centric development loop**: the app helps you define what you're working on, track how it feels session by session, and get coaching that adapts to your focus areas.
 
-The architecture is intentionally simple — ASP.NET Core Razor Pages with PostgreSQL. No SPA framework, no microservices, no over-engineering. It's a personal tool.
+The website is an invite-only ASP.NET Core Razor Pages application with PostgreSQL.
+
+## Player boundary
+
+`PlayerAuthentication` requires sign-in for journal pages in every environment. An owner invitation
+lasts 24 hours; redemption deletes its digest and saves a player with an ASP.NET Core Identity
+password hash in one transaction. The `owner` login uses the existing `AppAuth:Password` instead.
+Level, sessions per week and practice style belong to the profile; initial focus is a development goal.
+
+`PlayerScope` binds the signed-in ID. `TennisDbContext` filters journal rows and assigns `PlayerId`
+on insert. Composite foreign keys keep check-ins and skipped goals within a journal. Only account
+lookup for enrollment and authentication reads across identities. Paired-device requests bind the
+original owner after connector authorization, never from a form field or another player's cookie.
 
 ## Data Model
 
@@ -98,6 +110,7 @@ ExternalBodyMeasurement
 
 ```
 Pages (Razor Pages)
+  ├── Login, Join, Profile, Invite (sign-in, setup and owner invitations)
   ├── Index (Today, quick log and dashboard)
   ├── LogSession (Session + Goal check-in logging)
   ├── Goals (Goals Hub — create, complete, archive)
@@ -107,6 +120,7 @@ Pages (Razor Pages)
   └── Coach (AI chat interface)
 
 Services
+  ├── PlayerAccountService — enrollment, authentication and practice preferences
   ├── PracticeService — focus selection, reminders, session calendar and quick check-ins
   ├── CoachService — orchestrates AI coaching
   │   ├── BuildContextAsync() — builds SessionContext with goals + usage data
@@ -146,6 +160,10 @@ The interaction loop tracks **actionable signals**, not full analytics:
 Action and page name constants live in `Models/InteractionLog.cs` to prevent string drift.
 
 ## Migration Strategy
+
+`20261221065034_PlayerAccounts` assigns existing sessions, goals, check-ins, coach messages and
+interaction logs to the reserved owner. Its temporary backfill default is removed before new writes.
+Downgrade refuses to merge private journals or discard accounts, preferences or invitations.
 
 - EF Core migrations managed via `dotnet ef` (local tool, version 10.0.7)
 - `Database.Migrate()` runs on startup — auto-applies pending migrations

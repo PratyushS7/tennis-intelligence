@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using TennisIntelligence.Models;
+using TennisIntelligence.Security;
 using TennisIntelligence.Services;
 
 namespace TennisIntelligence.Connectors;
@@ -201,6 +203,12 @@ public static class ConnectorEndpoints
         {
             LogAuthorizationRejection(request, "Missing or invalid connector key");
             return Results.Unauthorized();
+        }
+
+        if (!request.HttpContext.RequestServices.GetRequiredService<PlayerScope>().TryBind(PlayerAccount.OwnerId))
+        {
+            LogAuthorizationRejection(request, "Device and signed-in player do not match");
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
         return null;

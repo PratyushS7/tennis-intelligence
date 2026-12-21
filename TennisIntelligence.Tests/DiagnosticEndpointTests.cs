@@ -2,17 +2,13 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using TennisIntelligence.Connectors;
 using TennisIntelligence.Data;
 using TennisIntelligence.Models;
@@ -583,16 +579,7 @@ public sealed class DiagnosticEndpointTests
         };
         using var unauthorized = await browser.GetAsync("/Diagnostics");
         Assert.Equal(HttpStatusCode.Redirect, unauthorized.StatusCode);
-        var options = host.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
-            .Get(CookieAuthenticationDefaults.AuthenticationScheme);
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.Name, "synthetic-owner")], CookieAuthenticationDefaults.AuthenticationScheme));
-        var ticket = new AuthenticationTicket(principal,
-            new AuthenticationProperties
-            {
-                IssuedUtc = ConnectorTestHost.Now, ExpiresUtc = ConnectorTestHost.Now.AddYears(100)
-            }, CookieAuthenticationDefaults.AuthenticationScheme);
-        browser.DefaultRequestHeaders.Add("Cookie", $"{options.Cookie.Name}={options.TicketDataFormat.Protect(ticket)}");
+        await ConnectorTestHost.SignInOwnerAsync(browser);
         using var page = await browser.GetAsync($"/Diagnostics?batchId={BatchId}");
         Assert.Equal(HttpStatusCode.OK, page.StatusCode);
         Assert.True(page.Headers.CacheControl?.NoStore);

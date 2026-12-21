@@ -1,6 +1,9 @@
+using System.Net;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Memory;
@@ -11,6 +14,7 @@ using Npgsql;
 using TennisIntelligence.Connectors;
 using TennisIntelligence.Data;
 using TennisIntelligence.Models;
+using TennisIntelligence.Security;
 using TennisIntelligence.Services;
 
 namespace TennisIntelligence.Tests;
@@ -19,6 +23,7 @@ namespace TennisIntelligence.Tests;
 internal sealed class ConnectorTestHost : IAsyncDisposable
 {
     internal const string ApiKey = "connector-functional-test-key";
+    private const string OwnerPassword = "synthetic-owner-for-loopback-only";
     internal static readonly DateTimeOffset Now = new(2026, 9, 11, 0, 0, 0, TimeSpan.Zero);
     internal const string PostgresEnvironmentVariable = "TENNIS_TEST_POSTGRES";
     private readonly WebApplication _app;
@@ -33,6 +38,47 @@ internal sealed class ConnectorTestHost : IAsyncDisposable
     internal HttpClient Client { get; }
     internal IServiceProvider Services => _app.Services;
 
+    /// <summary>Uses the real login form for tests of the original owner's journal.</summary>
+    internal static async Task<ConnectorTestHost> StartWebAsync(
+        HttpMessageHandler? ollamaHandler = null, TimeProvider? timeProvider = null)
+    {
+        var host = await StartAsync(ollamaHandler: ollamaHandler, timeProvider: timeProvider);
+        try
+        {
+            await SignInOwnerAsync(host.Client);
+            return host;
+        }
+        catch
+        {
+            await host.DisposeAsync();
+            throw;
+        }
+    }
+
+    /// <summary>Signs in a browser without manufacturing a cookie or a principal.</summary>
+    internal static async Task SignInOwnerAsync(HttpClient client)
+    {
+        using var response = await SubmitAsync(client, "/Login", "/Login", new()
+        {
+            ["Username"] = "owner",
+            ["Password"] = OwnerPassword,
+            ["ReturnUrl"] = "/Profile"
+        });
+        var destination = response.Headers.Location?.OriginalString ?? response.RequestMessage?.RequestUri?.AbsolutePath;
+        Assert.Equal("/Profile", destination);
+    }
+
+    /// <summary>Uses each browser's own antiforgery cookie and form token.</summary>
+    internal static async Task<HttpResponseMessage> SubmitAsync(
+        HttpClient client, string get, string post, Dictionary<string, string> fields)
+    {
+        var form = await client.GetStringAsync(get);
+        var token = Regex.Match(form, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"");
+        Assert.True(token.Success, "The Razor form must issue an antiforgery token.");
+        fields["__RequestVerificationToken"] = WebUtility.HtmlDecode(token.Groups[1].Value);
+        return await client.PostAsync(post, new FormUrlEncodedContent(fields));
+    }
+
     /// <summary>Registers real services and prevents optional PostgreSQL tests from using a remote database.</summary>
     internal static async Task<ConnectorTestHost> StartAsync(
         string? configuredKey = ApiKey, SaveChangesInterceptor? interceptor = null,
@@ -46,15 +92,21 @@ internal sealed class ConnectorTestHost : IAsyncDisposable
         });
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
+            ["AppAuth:Password"] = OwnerPassword,
             ["Coach:Ollama:BaseUrl"] = "http://127.0.0.1:1",
             ["Coach:Ollama:Model"] = "synthetic-test-model"
         });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
         if (loggerProvider is not null) builder.Logging.AddProvider(loggerProvider);
-        builder.Services.AddRazorPages();
-        builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie();
-        builder.Services.AddAuthorization();
+        builder.Services.AddPlayerAccounts(builder.Configuration, builder.Environment);
+        // The real HTTP cookie jar checks expiry against the machine clock, not the journal's fixture date.
+        builder.Services.PostConfigure<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme,
+            options => options.TimeProvider = TimeProvider.System);
+        builder.Services.AddHttpContextAccessor();
+        // Only out-of-request fixture setup and assertions have an explicit owner.
+        builder.Services.AddScoped(sp => sp.GetRequiredService<IHttpContextAccessor>().HttpContext is null
+            ? PlayerScope.ForOwner() : new PlayerScope());
         var name = $"feedback_test_{Guid.NewGuid():N}";
         var postgres = Environment.GetEnvironmentVariable(PostgresEnvironmentVariable);
         string? connection = null;
@@ -91,8 +143,8 @@ internal sealed class ConnectorTestHost : IAsyncDisposable
         builder.Services.Configure<ConnectorOptions>(options => options.ApiKey = configuredKey);
 
         var app = builder.Build();
-        app.UseAuthentication();
-        app.UseAuthorization();
+        app.UseRouting();
+        app.UsePlayerAccounts();
         app.MapConnectorEndpoints();
         app.MapRazorPages();
         app.Services.GetRequiredService<IMemoryCache>().Set("ollama:availability", ollamaHandler is not null);

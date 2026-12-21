@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using TennisIntelligence.Data;
 using TennisIntelligence.Models;
+using TennisIntelligence.Security;
 using TennisIntelligence.Services;
 
 namespace TennisIntelligence.Tests;
@@ -105,7 +106,7 @@ public sealed class ActivityGuidanceServiceTests
         var options = new DbContextOptionsBuilder<TennisDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
-        return new TennisDbContext(options);
+        return new TennisDbContext(options, PlayerScope.ForOwner());
     }
 
     private static async Task AddHistoryAsync(

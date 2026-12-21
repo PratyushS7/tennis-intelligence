@@ -1,0 +1,26 @@
+@page
+@model JoinModel
+@{
+    ViewData["Title"] = "Join";
+}
+
+<div class="quick-log account">
+    <div class="practice-heading"><h1>Start your journal</h1></div>
+    <p>Step 1 of 2 &middot; Create a private player account.</p>
+    <form method="post" class="practice-panel">
+        <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+        <label asp-for="Code" class="form-label">Invitation code</label>
+        <input asp-for="Code" class="form-control" type="password" maxlength="32" autocomplete="one-time-code" required />
+        <label asp-for="Username" class="form-label mt-3"></label>
+        <input asp-for="Username" class="form-control" autocomplete="username" autocapitalize="none" spellcheck="false"
+               minlength="3" maxlength="32" required aria-describedby="usernameHelp" />
+        <div id="usernameHelp" class="form-text">Use 3–32 letters or numbers. Dots, dashes and underscores are OK after the first character.</div>
+        <label asp-for="Password" class="form-label mt-3"></label>
+        <input asp-for="Password" class="form-control" autocomplete="new-password" minlength="15" maxlength="128" required aria-describedby="passwordHelp" />
+        <div id="passwordHelp" class="form-text">Use at least 15 characters. A long passphrase works well.</div>
+        <label asp-for="ConfirmPassword" class="form-label mt-3">Confirm password</label>
+        <input asp-for="ConfirmPassword" class="form-control" autocomplete="new-password" minlength="15" maxlength="128" required />
+        <button class="practice-action">Create account &rarr;</button>
+    </form>
+    <a asp-page="/Login" class="practice-link d-flex mt-2">Sign in instead</a>
+</div>

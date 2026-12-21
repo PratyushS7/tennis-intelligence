@@ -80,10 +80,13 @@ public sealed class GoalsModel : PageModel
         return RedirectToPage();
     }
 
+    /// <summary>Completes a goal only in the signed-in player's list.</summary>
     public async Task<IActionResult> OnPostCompleteAsync(int id, CancellationToken ct)
     {
-        var goal = await _db.DevelopmentGoals.FindAsync([id], ct);
-        if (goal != null && goal.Status == GoalStatuses.Active)
+        if (id <= 0) return NotFound();
+        var goal = await _db.DevelopmentGoals.SingleOrDefaultAsync(g => g.Id == id, ct);
+        if (goal is null) return NotFound();
+        if (goal.Status == GoalStatuses.Active)
         {
             goal.Status = GoalStatuses.Completed;
             goal.CompletedAt = DateTime.UtcNow;
@@ -94,17 +97,17 @@ public sealed class GoalsModel : PageModel
         return RedirectToPage();
     }
 
+    /// <summary>Archives a goal only in the signed-in player's list.</summary>
     public async Task<IActionResult> OnPostArchiveAsync(int id, CancellationToken ct)
     {
-        var goal = await _db.DevelopmentGoals.FindAsync([id], ct);
-        if (goal != null)
-        {
-            goal.Status = GoalStatuses.Archived;
-            goal.CompletedAt ??= DateTime.UtcNow;
-            await _db.SaveChangesAsync(ct);
-            await _interaction.LogAsync(PageNames.Goals, InteractionActions.GoalArchived, goal.Name);
-            TempData["Success"] = $"\"{goal.Name}\" archived.";
-        }
+        if (id <= 0) return NotFound();
+        var goal = await _db.DevelopmentGoals.SingleOrDefaultAsync(g => g.Id == id, ct);
+        if (goal is null) return NotFound();
+        goal.Status = GoalStatuses.Archived;
+        goal.CompletedAt ??= DateTime.UtcNow;
+        await _db.SaveChangesAsync(ct);
+        await _interaction.LogAsync(PageNames.Goals, InteractionActions.GoalArchived, goal.Name);
+        TempData["Success"] = $"\"{goal.Name}\" archived.";
         return RedirectToPage();
     }
 

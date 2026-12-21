@@ -12,12 +12,9 @@ A personal tennis development companion. Define goals, track progress session by
 
 1. **Start PostgreSQL** on `localhost:5432`
 
-2. **Update the connection string** (if your credentials differ) in `appsettings.json`:
-   ```json
-   "ConnectionStrings": {
-     "DefaultConnection": "Host=localhost;Port=5432;Database=tennis_intelligence;Username=postgres;Password=postgres"
-   }
-   ```
+2. **Configure the database and owner password** using user secrets or environment variables
+   (`ConnectionStrings__DefaultConnection` and `AppAuth__Password`). [Local setup](SETUP.md#configuration)
+   covers both. Use an isolated database for development.
 
 3. **Run the app**:
    ```bash
@@ -25,9 +22,10 @@ A personal tennis development companion. Define goals, track progress session by
    dotnet run
    ```
 
-4. **Open in browser**: `http://localhost:5082`
+4. **Open in browser**: `http://localhost:5082`. Sign in as `owner` with the application password.
 
-The database is created and migrated automatically on first run.
+Startup applies migrations. Before upgrading an existing database, back it up and stop older site
+instances, including local pairing servers. Old versions cannot enforce player separation.
 
 ## Core Concept
 
@@ -40,14 +38,30 @@ Tennis Intelligence follows a **goal-centric development loop**:
 
 ## Features
 
+### Player accounts
+- **Owner:** existing sessions, goals, reminders and coach chats stay with `owner`. Use the existing
+  application password; there is no public sign-up or first-user takeover. Sign in again after upgrading.
+- **Invite:** open **My profile → Invite a player → Create invitation**. Give one player the site
+  address and code privately. A code works once and expires after 24 hours. Never share the owner password.
+- **Join:** select **I have an invitation**, choose a username and passphrase, then set your level,
+  sessions per week, preferred practice style and first drill or personal goal. The focus becomes a
+  real goal on Today. Edit preferences or sign out under **My profile**.
+- **Privacy:** journals, goals, check-ins, insights and coaching history are separate. The existing
+  Android connector, wearable imports and diagnostics remain owner-only. Invites do not grant device access.
+
+This is a private pilot. Use HTTPS outside loopback. There is no email sign-in or password recovery.
+Run `dotnet test .\TennisIntelligence.Tests\TennisIntelligence.Tests.csproj --filter FullyQualifiedName~PlayerAccountTests`
+for the account flows. The migration and concurrent redemption cases use the optional loopback
+`TENNIS_TEST_POSTGRES` fixture described below.
+
 ### Today, Quick log and Journal
 - **Today** (`/`): pick an active goal, add a starter drill or bring a cue from a lesson. The card shows
   the last two check-ins in playing order and the latest non-empty note for that focus, each dated.
   The week covers today and the six preceding local dates.
 - **Quick log** (`/?handler=QuickLog`): save minutes, optional session type and one goal check-in.
   **Didn't try it** keeps the session and reminder without rating the goal. **No goal today** logs just the session.
-- **Journal** (`/History`): revisit notes or return to an active focus. The detailed log, goals, coach,
-  insights, imports and diagnostics are still available under **More** on mobile.
+- **Journal** (`/History`): revisit notes or return to an active focus. The detailed log, goals, coach
+  and insights are still available under **More** on mobile.
 
 These screens use the existing personal database, not browser-only demo data. They need no recording,
 watch or AI service. Startup applies `20261220150452_PracticeFocus`; a downgrade refuses to discard focus history.
@@ -259,7 +273,7 @@ order, and timestamp spelling. Invalid JSON or unsafe content returns **400**, o
 connector **503**. Storage failure is not acknowledged as success. Receipt logs contain only
 batch ID, count, duplicate status, and trace ID; rejection logs contain fixed codes and trace IDs.
 
-Open **More > Diagnostics** and sign in with the existing application password to browse the
+Sign in as `owner` and open **More > Diagnostics** to browse the
 latest 20 summaries and a selected batch. This Razor page requires login **even in Development**,
 HTML-encodes payloads, and never puts the connector token in the page. A login cookie does not
 authorize the connector API, and public health never exposes diagnostic data.
@@ -269,7 +283,7 @@ authorize the connector API, and public health never exposes diagnostic data.
 disk. Startup applies it alongside the existing `SessionFeedbackProvenance` migration, unchanged.
 There are no new required settings: `Connector:ApiKey` and `AppAuth:Password` retain their existing
 roles. Retention constants are **seven days from server receipt** and **100 newest batches across
-the single-user deployment**, not per device: at most **6.25 MiB of canonical payload**, excluding
+the owner's paired devices**, not per device: at most **6.25 MiB of canonical payload**, excluding
 database/index/WAL/backup overhead. Insertion, duplicate detection, and pruning share a PostgreSQL
 transaction/table lock so multiple server instances cannot race the cap. Identical retries do not
 refresh the receipt time.
@@ -325,7 +339,7 @@ To pair the Android connector without copying the cloud connector key, run:
 .\scripts\Start-CloudPairing.ps1
 ```
 
-Scan the local QR page with the phone camera. The QR targets the production HTTPS service while
+Sign in as `owner` locally, then scan the QR page with the phone camera. The QR targets the production HTTPS service while
 the connector secret remains available only in the local process and Android encrypted storage.
 
 ## Tech Stack
@@ -334,7 +348,7 @@ the connector secret remains available only in the local process and Android enc
 - **Database**: PostgreSQL with EF Core 10 (Npgsql), managed via migrations
 - **AI**: Ollama (local LLM) with rule-based fallback coach
 - **UI**: Bootstrap 5, mobile-first responsive design
-- **Authentication** — single-user cookie login for protected web pages; paired key for connector APIs
+- **Authentication** — invite-only player cookies for web pages; owner device key for connector APIs
 
 ## Architecture
 

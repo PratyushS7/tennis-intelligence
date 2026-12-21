@@ -18,6 +18,17 @@
 @if (!ViewData.ModelState.IsValid)
 {
     <div asp-validation-summary="All" class="alert alert-danger"></div>
+    @foreach (var goal in Model.ClosedGoals)
+    {
+        var closed = Model.GoalCheckIns.First(c => c.GoalId == goal.Id && c.WorkedOnIt);
+        <div class="alert alert-warning">
+            <strong>@goal.Name</strong> &middot; Not saved
+            @if (!string.IsNullOrWhiteSpace(closed.Note))
+            {
+                <div>Copy this note if you want to keep it: @closed.Note</div>
+            }
+        </div>
+    }
 }
 
 @if (TempData["ShowInsight"] != null)
@@ -108,7 +119,7 @@
                 @foreach (var fmt in new[] { "Singles", "Doubles" })
                 {
                     var fmtId = "fmt_" + fmt;
-                    <input class="btn-check" type="radio" name="Session.MatchFormat" value="@fmt" id="@fmtId" autocomplete="off" />
+                    <input class="btn-check" type="radio" name="Session.MatchFormat" value="@fmt" id="@fmtId" autocomplete="off" checked="@(Model.Session.MatchFormat == fmt)" />
                     <label class="btn btn-outline-primary btn-sm rounded-pill" for="@fmtId">@fmt</label>
                 }
             </div>
@@ -121,7 +132,7 @@
                 @foreach (var feel in BodyFeelValues.All)
                 {
                     var feelId = "bf_" + feel;
-                    <input class="btn-check" type="radio" name="Session.BodyFeel" value="@feel" id="@feelId" autocomplete="off" />
+                    <input class="btn-check" type="radio" name="Session.BodyFeel" value="@feel" id="@feelId" autocomplete="off" checked="@(Model.Session.BodyFeel == feel)" />
                     <label class="btn btn-outline-secondary btn-sm rounded-pill fs-6" for="@feelId">
                         @BodyFeelValues.ToEmoji(feel) @feel
                     </label>
@@ -151,7 +162,7 @@
                 @foreach (var e in new[] { ("💪 Had gas", "Still had gas"), ("👌 Just right", "Just right"), ("😵 Gassed", "Completely gassed") })
                 {
                     var eid = "ea_" + e.Item2.Replace(" ", "_");
-                    <input class="btn-check" type="radio" name="Session.EnergyAfter" value="@e.Item2" id="@eid" autocomplete="off" />
+                    <input class="btn-check" type="radio" name="Session.EnergyAfter" value="@e.Item2" id="@eid" autocomplete="off" checked="@(Model.Session.EnergyAfter == e.Item2)" />
                     <label class="btn btn-outline-success btn-sm rounded-pill" for="@eid">@e.Item1</label>
                 }
             </div>
@@ -167,6 +178,7 @@
                 @for (int i = 0; i < Model.ActiveGoals.Count; i++)
                 {
                     var goal = Model.ActiveGoals[i];
+                    var draft = Model.GoalCheckIns.FirstOrDefault(c => c.GoalId == goal.Id);
                     var checkboxId = $"goal_toggle_{goal.Id}";
                     <input type="hidden" name="GoalCheckIns[@i].GoalId" value="@goal.Id" />
                     <input type="hidden" name="GoalCheckIns[@i].GoalName" value="@goal.Name" />
@@ -176,6 +188,7 @@
                             <div class="form-check form-switch d-flex align-items-center gap-2">
                                 <input class="form-check-input" type="checkbox" role="switch" id="@checkboxId"
                                        name="GoalCheckIns[@i].WorkedOnIt" value="true"
+                                       checked="@(draft?.WorkedOnIt == true)"
                                        onchange="toggleGoalDetails(@goal.Id, this.checked)" />
                                 <label class="form-check-label fw-bold" for="@checkboxId">
                                     @goal.Name
@@ -184,7 +197,7 @@
                             </div>
 
                             <!-- Expanded details (hidden until toggled) -->
-                            <div class="mt-2 goal-details" id="goal_details_@goal.Id" style="display: none;">
+                            <div class="mt-2 goal-details" id="goal_details_@goal.Id" style="@(draft?.WorkedOnIt == true ? null : "display: none;")">
                                 <div class="row g-2">
                                     <div class="col-12 col-md-6">
                                         <label class="form-label small fw-bold mb-1">How did it feel?</label>
@@ -193,7 +206,7 @@
                                             {
                                                 var feelId = $"feel_{goal.Id}_{feel}";
                                                 <input class="btn-check" type="radio" name="GoalCheckIns[@i].HowItFelt"
-                                                       value="@feel" id="@feelId" autocomplete="off" />
+                                                       value="@feel" id="@feelId" autocomplete="off" checked="@(draft?.HowItFelt == feel)" />
                                                 <label class="btn btn-outline-secondary btn-sm rounded-pill" for="@feelId">
                                                     @GoalFeelings.ToEmoji(feel) @feel
                                                 </label>
@@ -203,7 +216,7 @@
                                     <div class="col-12 col-md-6">
                                         <label class="form-label small fw-bold mb-1">Quick note <span class="text-muted fw-normal">(optional)</span></label>
                                         <input type="text" name="GoalCheckIns[@i].Note" class="form-control form-control-sm"
-                                               placeholder="e.g., Worked on approach shots" maxlength="200" />
+                                               value="@draft?.Note" placeholder="e.g., Worked on approach shots" maxlength="200" />
                                     </div>
                                 </div>
                             </div>
@@ -241,7 +254,7 @@
                             @foreach (var level in Model.OpponentLevelOptions)
                             {
                                 var id = "opp_" + level.Replace(" ", "_").ToLower();
-                                <input class="btn-check" type="radio" name="Session.OpponentLevel" value="@level" id="@id" autocomplete="off" />
+                                <input class="btn-check" type="radio" name="Session.OpponentLevel" value="@level" id="@id" autocomplete="off" checked="@(Model.Session.OpponentLevel == level)" />
                                 <label class="btn btn-outline-info btn-sm rounded-pill" for="@id">@level</label>
                             }
                         </div>
@@ -252,7 +265,7 @@
                             @foreach (var style in Model.PlayStyleOptions)
                             {
                                 var id = "ps_" + style.Replace("-", "_").Replace(" ", "_").ToLower();
-                                <input class="btn-check" type="radio" name="Session.PlayStyle" value="@style" id="@id" autocomplete="off" />
+                                <input class="btn-check" type="radio" name="Session.PlayStyle" value="@style" id="@id" autocomplete="off" checked="@(Model.Session.PlayStyle == style)" />
                                 <label class="btn btn-outline-info btn-sm rounded-pill" for="@id">@style</label>
                             }
                         </div>
@@ -263,7 +276,7 @@
                             @foreach (var state in Model.MentalStateOptions)
                             {
                                 var id = "ms_" + state.Replace(" ", "_").ToLower();
-                                <input class="btn-check" type="radio" name="Session.MentalState" value="@state" id="@id" autocomplete="off" />
+                                <input class="btn-check" type="radio" name="Session.MentalState" value="@state" id="@id" autocomplete="off" checked="@(Model.Session.MentalState == state)" />
                                 <label class="btn btn-outline-info btn-sm rounded-pill" for="@id">@state</label>
                             }
                         </div>
@@ -274,7 +287,7 @@
                             @foreach (var result in Model.MatchResultOptions)
                             {
                                 var id = "mr_" + result.Replace("/", "").Replace(" ", "_").ToLower();
-                                <input class="btn-check" type="radio" name="Session.MatchResult" value="@result" id="@id" autocomplete="off" />
+                                <input class="btn-check" type="radio" name="Session.MatchResult" value="@result" id="@id" autocomplete="off" checked="@(Model.Session.MatchResult == result)" />
                                 <label class="btn btn-outline-info btn-sm rounded-pill" for="@id">@result</label>
                             }
                         </div>
@@ -297,7 +310,7 @@
                             @foreach (var area in Model.BreakdownAreaOptions)
                             {
                                 var id = "area_" + area.Replace(" ", "_");
-                                <input class="btn-check" type="checkbox" name="SelectedBreakdownAreas" value="@area" id="@id" autocomplete="off" />
+                                <input class="btn-check" type="checkbox" name="SelectedBreakdownAreas" value="@area" id="@id" autocomplete="off" checked="@Model.SelectedBreakdownAreas.Contains(area)" />
                                 <label class="btn btn-outline-danger btn-sm rounded-pill" for="@id">@area</label>
                             }
                         </div>
@@ -310,7 +323,7 @@
                             @foreach (var reason in Model.BreakdownReasonOptions)
                             {
                                 var id = "reason_" + reason.Replace(" ", "_");
-                                <input class="btn-check" type="checkbox" name="SelectedBreakdownReasons" value="@reason" id="@id" autocomplete="off" />
+                                <input class="btn-check" type="checkbox" name="SelectedBreakdownReasons" value="@reason" id="@id" autocomplete="off" checked="@Model.SelectedBreakdownReasons.Contains(reason)" />
                                 <label class="btn btn-outline-warning btn-sm rounded-pill" for="@id">@reason</label>
                             }
                         </div>

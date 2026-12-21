@@ -30,16 +30,17 @@ public sealed class HistoryModel : PageModel
         Sessions = await PracticeService.CalendarAsync(history, UserTimeZone.Resolve(Request), ct);
     }
 
-    public async Task<IActionResult> OnPostDeleteAsync(int id)
+    /// <summary>Deletes only a session visible in this player's journal.</summary>
+    public async Task<IActionResult> OnPostDeleteAsync(int id, CancellationToken ct)
     {
-        var session = await _db.Sessions.FindAsync(id);
-        if (session != null)
-        {
-            _db.Sessions.Remove(session);
-            await _db.SaveChangesAsync();
-            await _interaction.LogAsync(PageNames.History, InteractionActions.SessionDeleted);
-            TempData["Success"] = "Session deleted.";
-        }
+        if (id <= 0) return NotFound();
+        var session = await _db.Sessions.SingleOrDefaultAsync(s => s.Id == id, ct);
+        if (session is null) return NotFound();
+
+        _db.Sessions.Remove(session);
+        await _db.SaveChangesAsync(ct);
+        await _interaction.LogAsync(PageNames.History, InteractionActions.SessionDeleted);
+        TempData["Success"] = "Session deleted.";
         return RedirectToPage();
     }
 }
