@@ -1,74 +1,72 @@
 # 🎾 Tennis Intelligence
 
-A personal tennis development companion. Define goals, track progress session by session, and get AI-powered coaching that adapts to your journey.
+A private tennis practice journal. Pick one thing to work on, log how it felt and bring your
+last reminder back on court. You don't need a watch, video, or an AI service.
 
-## Quick Start
+## Start here
 
-### Prerequisites
-- [.NET 10 SDK](https://dotnet.microsoft.com/download)
-- [PostgreSQL](https://www.postgresql.org/download/) running locally
+| I want to... | Start with |
+|---|---|
+| Join or invite a player | [Player accounts](#player-accounts) |
+| Try the app without recording a match | [First practice](#first-practice) |
+| Add the website to my phone | [Home-screen setup](SETUP.md#installing-on-phone-pwa) |
+| Test the practice loop without PostgreSQL | [Quick check](SETUP.md#quick-check-without-a-database) |
+| Run the website in a browser | [Local setup](SETUP.md#local-setup) |
+| Find the code behind a screen | [Developer map](ARCHITECTURE.md#developer-map) |
+| Publish a change or diagnose a failed rollout | [Release checklist](SETUP.md#release-checklist) |
+| Connect the owner's Android device | [Connector API](#android-connector-api) |
+| Document a change | [Keeping the guides current](#keeping-the-guides-current) |
 
-### Setup
+These instructions describe this checkout. A local commit or a successful build does **not** mean
+that the hosted site is running it. See [how to check a release](SETUP.md#check-a-running-site).
 
-1. **Start PostgreSQL** on `localhost:5432`
+## First practice
 
-2. **Configure the database and owner password** using user secrets or environment variables
-   (`ConnectionStrings__DefaultConnection` and `AppAuth__Password`). [Local setup](SETUP.md#configuration)
-   covers both. Use an isolated database for development.
+1. **Before play:** On **Today**, keep the focus you chose at sign-up or tap **Change focus**.
+   Pick a drill like *Five in a row*, reuse an active goal or enter your own cue.
+2. **After play:** Open **Quick log**, set the minutes and select how the focus felt.
+   Under **Remember next time**, try *Aim crosscourt and count five*. Tap **Save today's session**.
+3. **Next time:** Reopen **Today**. Look for **Your last note** and up to two check-ins for that
+   focus. In **Journal**, **Use this focus** brings an earlier, still-active goal back to Today.
 
-3. **Run the app**:
-   ```bash
-   cd TennisIntelligence
-   dotnet run
-   ```
+**Didn't try it** saves the session and any reminder without rating the goal. **No goal today**
+keeps a note with the session only. Use **More → Detailed log** for a different date or several goals.
 
-4. **Open in browser**: `http://localhost:5082`. Sign in as `owner` with the application password.
-
-Startup applies migrations. Before upgrading an existing database, back it up and stop older site
-instances, including local pairing servers. Old versions cannot enforce player separation.
-See the [release checklist](SETUP.md#release-checklist) **before the first push**.
-
-## Core Concept
-
-Tennis Intelligence follows a **goal-centric development loop**:
-
-1. **Define goals** — what aspects of your game you want to improve
-2. **Log sessions** — record how each goal felt during play
-3. **Track progress** — see your journey from struggling to clicking
-4. **Get coaching** — AI adapts advice to your active goals and patterns
+These are your impressions, not technique scores. The weekly target is a session count, not a
+generated training plan. This website does not analyse video.
 
 ## Features
 
 ### Player accounts
 - **Owner:** existing sessions, goals, reminders and coach chats stay with `owner`. Use the existing
   application password; there is no public sign-up or first-user takeover. Sign in again after upgrading.
-- **Invite:** open **My profile → Invite a player → Create invitation**. Give one player the site
-  address and code privately. A code works once and expires after 24 hours. Never share the owner password.
-- **Join:** select **I have an invitation**, choose a username and passphrase, then set your level,
-  sessions per week, preferred practice style and first drill or personal goal. The focus becomes a
-  real goal on Today. Edit preferences or sign out under **My profile**.
+- **Invite:** open **More → My profile → Invite a player → Create invitation**. Give one player
+  the site address and the 32-character code privately. It works once and expires after 24 hours.
+  Never share the owner password.
+- **Join:** on the sign-in page select **I have an invitation**. Enter the code, a username
+  (3–32 characters) and a passphrase (15–128 characters). Confirm it and select **Create account**.
+- **Set up:** choose your level, sessions per week, practice style and one drill or personal goal.
+  Select **Start practising** to see it on Today. If you left after creating the account, sign
+  back in to finish setup; you don't need another invitation.
+- **Return:** use your username and passphrase, not the invitation code. Edit your preferences or
+  sign out under **My profile**. Editing your profile does not replace your goals.
 - **Privacy:** journals, goals, check-ins, insights and coaching history are separate. The existing
   Android connector, wearable imports and diagnostics remain owner-only. Invites do not grant device access.
 
 This is a private pilot. Use HTTPS outside loopback. There is no email sign-in or password recovery.
-Run `dotnet test .\TennisIntelligence.Tests\TennisIntelligence.Tests.csproj --filter FullyQualifiedName~PlayerAccountTests`
-for the account flows. The migration and concurrent redemption cases use the optional loopback
-`TENNIS_TEST_POSTGRES` fixture described below.
+If the code expires before you create an account, request a new one from the owner. Never post a code in an issue.
 
 ### Today, Quick log and Journal
-- **Today** (`/`): pick an active goal, add a starter drill or bring a cue from a lesson. The card shows
-  the last two check-ins in playing order and the latest non-empty note for that focus, each dated.
-  The week covers today and the six preceding local dates.
+- **Today** (`/`): choosing a goal doesn't log a session. The card shows the last two check-ins
+  in playing order and the latest non-empty note for that focus, each dated. **Last 7 days**
+  covers today and the six preceding local dates.
 - **Quick log** (`/?handler=QuickLog`): save minutes, optional session type and one goal check-in.
   **Didn't try it** keeps the session and reminder without rating the goal. **No goal today** logs just the session.
 - **Journal** (`/History`): revisit notes or return to an active focus. The detailed log, goals, coach
   and insights are still available under **More** on mobile.
 
-These screens use the existing personal database, not browser-only demo data. They need no recording,
-watch or AI service. Startup applies `20261220150452_PracticeFocus`; a downgrade refuses to discard focus history.
-
-Run `dotnet test .\TennisIntelligence.Tests\TennisIntelligence.Tests.csproj --filter FullyQualifiedName~Today_ReturnVisit`
-to rehearse a three-day gap, a second check-in and a backdated entry using synthetic sessions.
+Sessions live in the server database, not in the browser. [Try the simulated return visit](SETUP.md#quick-check-without-a-database)
+without waiting for another practice.
 
 ### 🎯 Goals Hub
 - Create development goals with categories (Technique, Tactical, Mental, Fitness, Fundamentals)
@@ -106,10 +104,8 @@ to extend hard work or push through fatigue. Pain takes priority over drill requ
 The Ollama prompt carries the same limits; generated replies are not independently verified.
 
 ### 📊 Dashboard
-- Session streak, total sessions, avg energy, active goal count
-- Weekly session goal progress bar
-- Session trends chart (energy, with optional body data overlay)
-- Recent sessions table
+After the first log, expand **Training dashboard** on Today for recent sessions, goal check-ins,
+streak and reported energy. **This Week** counts from Sunday, unlike the rolling **Last 7 days** card.
 
 ### 📈 Interaction Tracking
 - Automatic page view logging via global filter
@@ -133,17 +129,17 @@ POST /api/connectors/workouts
 X-Connector-Key: <configured key>
 ```
 
-Configure the key through an environment variable rather than source control:
+This is an **owner-only** integration, not part of joining or installing the website. For an
+isolated test, follow [local setup](SETUP.md#local-setup) and set a separate test key before
+starting the app. Never use the production key or enable the connector on staging.
 
 ```powershell
-$env:Connector__ApiKey = "generate-a-long-random-value"
-$env:ASPNETCORE_URLS = "http://0.0.0.0:5082"
-dotnet run --no-launch-profile
+$env:Connector__ApiKey = Read-Host 'Private test connector key' -MaskInput
 ```
 
-Binding to `0.0.0.0` allows a physical phone on the same network to connect. The connector permits plain HTTP only in debug builds; release builds require HTTPS.
-
-Open `AndroidConnector` in Android Studio, grant the requested Health Connect permissions, and enter this computer's LAN URL plus the configured connector key. See `AndroidConnector/README.md` for full setup details.
+For a physical phone, use a reachable HTTPS service, not the computer's `localhost` address.
+See `AndroidConnector\README.md` in the workspace for the Android build and Health Connect permissions.
+For an existing production device, see [owner pairing](#owner-pairing).
 
 #### Session feedback
 
@@ -171,9 +167,10 @@ The reminder cutoff does not prevent manual saves. Failed requests must be shown
 as an empty list or a successful save.
 
 Energy and session type are optional: the phone does not collect them, so new phone feedback
-saves both as `null`. Home quick-log also leaves these uncollected fields unknown. The full
-web form starts with neither selected and retains explicitly supplied values, including energy
-5 (the existing Normal mapping). Averages use only verified, non-null energy, with reported sample counts
+saves both as `null`. Quick log saves a session type only when selected; its energy-before
+choice does not invent a numeric energy level. The full web form starts with neither selected
+and retains explicitly supplied values, including energy 5 (the existing Normal mapping).
+Averages use only verified, non-null energy, with reported sample counts
 in coaching context; empty averages display **Not reported**, charts use JSON `null` gaps,
 and incomplete comparison windows do not produce an energy-trend claim.
 
@@ -322,26 +319,37 @@ if ($android -cne $server) { throw 'Android and server diagnostic wire fixtures 
 
 ### Durable cloud database and backups
 
-Production uses a Neon PostgreSQL connection supplied through `DATABASE_URL`; no database
-credentials are committed. After authenticating the Neon CLI and selecting the project, run:
+**Production only.** The site uses Neon PostgreSQL via `DATABASE_URL`. For the first backup on
+Windows, install the PostgreSQL command-line tools and Node.js, authenticate the Neon CLI and
+confirm the project, database and role in [the configuration script](scripts/Configure-NeonBackup.ps1).
+It uses explicit defaults, not the project selected in a dashboard.
 
 ```powershell
 .\scripts\Configure-NeonBackup.ps1
 ```
 
-This stores the connection URL encrypted with Windows DPAPI for the current user, creates an
-initial PostgreSQL custom-format backup, and registers a daily backup task. Backups are written
-to `OneDrive\TennisTrackerBackups` when OneDrive is available, otherwise to
-`Documents\TennisTrackerBackups`.
+This stores the connection URL encrypted with Windows DPAPI for the current user, creates a
+custom-format backup and schedules backups at 2 a.m. and sign-in. For a fresh pre-release dump
+after configuration, run `.\scripts\Backup-Neon.ps1`. It retains the newest 30 dumps in
+`OneDrive\TennisTrackerBackups` when OneDrive is available, otherwise `Documents\TennisTrackerBackups`.
+Protect that folder: the dumps contain private journals and are not encrypted by the script.
+Follow the [restore and cutover checklist](SETUP.md#production-is-manual) before upgrading.
 
-To pair the Android connector without copying the cloud connector key, run:
+### Owner pairing
+
+**Not a local demo.** [Start-CloudPairing](scripts/Start-CloudPairing.ps1) opens a local page
+but connects to the saved **live Neon database** and applies pending migrations on startup.
+Only run it from the production revision, after the [account cutover](SETUP.md#production-is-manual).
+It needs the owner's locally configured `AppAuth:Password`, the stored Windows connector key
+and Neon connection, and a free port 5082.
 
 ```powershell
 .\scripts\Start-CloudPairing.ps1
 ```
 
-Sign in as `owner` locally, then scan the QR page with the phone camera. The QR targets the production HTTPS service while
-the connector secret remains available only in the local process and Android encrypted storage.
+Sign in as `owner` locally and scan the QR code on **Imports** with the owner's phone.
+The code contains the connector key. Don't share it or a screenshot. Stop the local server
+and close the shell when done.
 
 ## Tech Stack
 
@@ -354,3 +362,16 @@ the connector secret remains available only in the local process and Android enc
 ## Architecture
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed design decisions and data model documentation.
+
+## Keeping the guides current
+
+Update the affected guide in the same change as the feature:
+
+- **Player experience:** keep the screen names, steps, expected result and limitations here.
+- **Setup or deployment:** update [SETUP.md](SETUP.md) with prerequisites, commands, success checks
+  and recovery steps. Document setting names, never credentials or personal data.
+- **Code or data flow:** update [ARCHITECTURE.md](ARCHITECTURE.md) with the entry point, ownership
+  rules and migration impact. Check links and walk through the changed instructions with sample data.
+
+When handing off a release, distinguish **local**, **CI passed**, **staging** and **production**.
+Record the revision actually observed in each environment and the next unblocked action.
