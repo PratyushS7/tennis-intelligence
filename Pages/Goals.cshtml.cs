@@ -46,11 +46,18 @@ public sealed class GoalsModel : PageModel
             return Page();
         }
 
-        // Soft cap: max 5 active goals
-        var activeCount = await _db.DevelopmentGoals.CountAsync(g => g.Status == GoalStatuses.Active, ct);
-        if (activeCount >= 5)
+        await using var transaction = await _db.BeginGoalCreationAsync(ct);
+        var activeNames = await _db.DevelopmentGoals.Where(g => g.Status == GoalStatuses.Active)
+            .Select(g => g.Name).ToListAsync(ct);
+        if (activeNames.Contains(NewGoalName.Trim(), StringComparer.OrdinalIgnoreCase))
         {
-            TempData["Error"] = "You can have at most 5 active goals. Complete or archive one first.";
+            TempData["Error"] = "You already have an active goal with that name.";
+            await LoadGoalsAsync();
+            return Page();
+        }
+        if (activeNames.Count >= DevelopmentGoal.MaxActive)
+        {
+            TempData["Error"] = $"You can have at most {DevelopmentGoal.MaxActive} active goals. Complete or archive one first.";
             await LoadGoalsAsync();
             return Page();
         }
@@ -66,6 +73,7 @@ public sealed class GoalsModel : PageModel
 
         _db.DevelopmentGoals.Add(goal);
         await _db.SaveChangesAsync(ct);
+        if (transaction is not null) await transaction.CommitAsync(ct);
         await _interaction.LogAsync(PageNames.Goals, InteractionActions.GoalCreated, goal.Name);
 
         TempData["Success"] = $"Goal \"{goal.Name}\" created! 🎯";

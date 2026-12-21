@@ -58,6 +58,7 @@ builder.Services.AddMemoryCache(options => options.SizeLimit = 64);
 builder.Services.AddScoped<TrainingLoadService>();
 builder.Services.AddScoped<ActivityGuidanceService>();
 builder.Services.AddScoped<SessionLogService>();
+builder.Services.AddScoped<PracticeService>();
 builder.Services.AddScoped<WorkoutHistoryService>();
 builder.Services.AddConnectorDiagnostics();
 builder.Services.Configure<ConnectorOptions>(

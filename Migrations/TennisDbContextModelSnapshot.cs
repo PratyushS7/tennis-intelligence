@@ -73,6 +73,9 @@ namespace TennisIntelligence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<DateTimeOffset?>("LastFocusedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -553,11 +556,16 @@ namespace TennisIntelligence.Migrations
                     b.Property<int?>("ShoulderTightness")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("SkippedGoalId")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ExternalWorkoutId")
                         .IsUnique()
                         .HasFilter("\"ExternalWorkoutId\" IS NOT NULL");
+
+                    b.HasIndex("SkippedGoalId");
 
                     b.ToTable("Sessions");
                 });
@@ -621,7 +629,14 @@ namespace TennisIntelligence.Migrations
                         .HasForeignKey("ExternalWorkoutId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("TennisIntelligence.Models.DevelopmentGoal", "SkippedGoal")
+                        .WithMany()
+                        .HasForeignKey("SkippedGoalId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("ExternalWorkout");
+
+                    b.Navigation("SkippedGoal");
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.DevelopmentGoal", b =>

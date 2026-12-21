@@ -20,13 +20,14 @@ public sealed class HistoryModel : PageModel
 
     public List<Session> Sessions { get; set; } = [];
 
-    public async Task OnGetAsync()
+    /// <summary>Shows check-ins and explicit skips in playing order, newest entry first.</summary>
+    public async Task OnGetAsync(CancellationToken ct)
     {
-        Sessions = await _db.Sessions
+        var history = _db.Sessions
+            .Include(session => session.SkippedGoal)
             .Include(session => session.GoalCheckIns)
-                .ThenInclude(checkIn => checkIn.Goal)
-            .OrderByDescending(s => s.Date)
-            .ToListAsync();
+                .ThenInclude(checkIn => checkIn.Goal);
+        Sessions = await PracticeService.CalendarAsync(history, UserTimeZone.Resolve(Request), ct);
     }
 
     public async Task<IActionResult> OnPostDeleteAsync(int id)

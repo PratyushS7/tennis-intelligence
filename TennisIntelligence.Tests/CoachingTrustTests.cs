@@ -154,6 +154,243 @@ public sealed class CoachingTrustTests
         Assert.Contains(sessions, s => s.DurationMinutes == 30 && s.EnergyBefore == "Normal");
     }
 
+    /// <summary>Verifies one drill survives repeat selection and its note follows only that goal.</summary>
+    [Fact]
+    public async Task QuickLog_DrillCheckInCarriesIntoTodayAndJournal()
+    {
+        await using var host = await ConnectorTestHost.StartAsync();
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
+        await host.Client.GetStringAsync("/");
+        Assert.Empty(await db.DevelopmentGoals.ToListAsync());
+
+        await PostFormAsync(host, "/", "/?handler=Focus", new() { ["drillId"] = "rally" });
+        await PostFormAsync(host, "/", "/?handler=Focus", new() { ["drillId"] = "rally" });
+        var goal = await db.DevelopmentGoals.SingleAsync();
+        Assert.Empty(await db.Sessions.ToListAsync());
+        var quick = await host.Client.GetStringAsync("/?handler=QuickLog");
+        Assert.Matches($"<option(?=[^>]*selected)(?=[^>]*value=\"{goal.Id}\")[^>]*>", quick);
+
+        await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        {
+            ["QuickGoalId"] = goal.Id.ToString(),
+            ["QuickFeeling"] = "Clicked",
+            ["QuickSessionType"] = "Drill",
+            ["QuickDuration"] = "45",
+            ["QuickNote"] = "  Pick a target <early>  "
+        });
+
+        var session = await db.Sessions.AsNoTracking().Include(s => s.GoalCheckIns).SingleAsync();
+        Assert.Equal("Drill", session.ReportedSessionType);
+        Assert.Equal(45, session.DurationMinutes);
+        Assert.Null(session.FocusAchieved);
+        var check = Assert.Single(session.GoalCheckIns);
+        Assert.Equal(goal.Id, check.GoalId);
+        Assert.Equal(GoalFeelings.Clicked, check.HowItFelt);
+        Assert.Equal("Pick a target <early>", check.Note);
+        foreach (var route in new[] { "/", "/History", $"/GoalDetail/{goal.Id}" })
+            Assert.Contains("Pick a target &lt;early&gt;", await host.Client.GetStringAsync(route));
+
+        var next = await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        {
+            ["QuickGoalId"] = goal.Id.ToString(),
+            ["QuickDuration"] = "30",
+            ["QuickFeeling"] = "Okay"
+        });
+        Assert.Contains("Pick a target &lt;early&gt;", next);
+        var changed = await PostFormAsync(host, "/", "/?handler=Focus", new() { ["Cue"] = "Watch the toss" });
+        Assert.Contains("id=\"focusName\">Watch the toss", changed);
+        Assert.DoesNotContain("Pick a target", changed);
+        Assert.DoesNotContain("How this focus felt", changed);
+        Assert.Contains("Pick a target &lt;early&gt;", await host.Client.GetStringAsync("/History"));
+    }
+
+    /// <summary>Verifies a returning player sees the last two attempts in playing order, not entry order.</summary>
+    [Fact]
+    public async Task Today_ReturnVisitShowsTwoAttemptsAndTheMatchingReminder()
+    {
+        var clock = new ConnectorTestHost.TestClock();
+        await using var host = await ConnectorTestHost.StartAsync(timeProvider: clock);
+        await PostFormAsync(host, "/", "/?handler=Focus", new() { ["drillId"] = "serve" });
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
+        var goalId = (await db.DevelopmentGoals.SingleAsync()).Id.ToString();
+        await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        {
+            ["QuickGoalId"] = goalId,
+            ["QuickDuration"] = "45",
+            ["QuickFeeling"] = "Struggled",
+            ["QuickNote"] = "Pick a bigger target"
+        });
+
+        clock.UtcNow = clock.UtcNow.AddDays(3);
+        using var returning = new HttpClient { BaseAddress = host.Client.BaseAddress };
+        var before = await returning.GetStringAsync("/");
+        Assert.Contains("Second serve targets", before);
+        Assert.Contains("Pick a bigger target", before);
+        Assert.Contains("datetime=\"2026-09-11\"", before);
+        Assert.DoesNotContain("datetime=\"2026-09-14\"", before);
+
+        await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        {
+            ["QuickGoalId"] = goalId,
+            ["QuickDuration"] = "30",
+            ["QuickFeeling"] = "Okay",
+            ["QuickNote"] = "Use the same target on both sides"
+        });
+        await SaveManualAsync(host, new()
+        {
+            ["Session.Date"] = "2026-09-09",
+            ["GoalCheckIns[0].GoalId"] = goalId,
+            ["GoalCheckIns[0].WorkedOnIt"] = "true",
+            ["GoalCheckIns[0].HowItFelt"] = "Clicked",
+            ["GoalCheckIns[0].Note"] = "Earlier drill"
+        });
+
+        var after = await returning.GetStringAsync("/");
+        Assert.Contains("Use the same target on both sides", after);
+        Assert.DoesNotContain("Earlier drill", after);
+        Assert.DoesNotContain("datetime=\"2026-09-09\"", after);
+        Assert.Matches(@"(?s)datetime=""2026-09-11"".*?>Struggled<.*?datetime=""2026-09-14"".*?>Okay<", after);
+        Assert.Contains("Earlier drill", await returning.GetStringAsync("/History"));
+    }
+
+    /// <summary>Verifies a skipped goal retains its reminder without affecting check-in counts.</summary>
+    [Fact]
+    public async Task QuickLog_SkippingDoesNotRateTheGoal()
+    {
+        await using var host = await ConnectorTestHost.StartAsync();
+        await PostFormAsync(host, "/", "/?handler=Focus", new() { ["Cue"] = "One breath" });
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
+        var goal = await db.DevelopmentGoals.SingleAsync();
+        var today = await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        {
+            ["QuickGoalId"] = goal.Id.ToString(),
+            ["QuickFeeling"] = "Skipped",
+            ["QuickNote"] = "Try it in the warm-up",
+            ["QuickDuration"] = "30"
+        });
+        var session = await db.Sessions.SingleAsync();
+        Assert.Equal(goal.Id, session.SkippedGoalId);
+        Assert.Null(session.FocusAchieved);
+        Assert.Empty(await db.GoalCheckIns.ToListAsync());
+        Assert.Contains("Try it in the warm-up", today);
+        Assert.DoesNotContain("How this focus felt", today);
+        Assert.Contains("Not practised", await host.Client.GetStringAsync("/History"));
+
+        await PostFormAsync(host, "/History", $"/History?handler=Delete&id={session.Id}", new());
+        Assert.DoesNotContain("Try it in the warm-up", await host.Client.GetStringAsync("/"));
+    }
+
+    /// <summary>Verifies a stale or invalid check-in keeps the draft and never saves a partial session.</summary>
+    [Theory]
+    [InlineData("Archived", "Okay", "Practice")]
+    [InlineData("Active", "Excellent", "Practice")]
+    [InlineData("Active", "Okay", "Unknown")]
+    public async Task QuickLog_InvalidCheckInPreservesDraft(string status, string feeling, string type)
+    {
+        await using var host = await ConnectorTestHost.StartAsync();
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
+        var goal = new DevelopmentGoal { Name = "Recovery", Status = status, CreatedAt = ConnectorTestHost.Now.UtcDateTime };
+        db.DevelopmentGoals.Add(goal);
+        await db.SaveChangesAsync();
+        var response = await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        {
+            ["QuickGoalId"] = goal.Id.ToString(),
+            ["QuickFeeling"] = feeling,
+            ["QuickDuration"] = "35",
+            ["QuickSessionType"] = type,
+            ["QuickNote"] = "Keep this draft"
+        });
+        Assert.Contains("validation-summary-errors", response);
+        Assert.Contains("Keep this draft", response);
+        Assert.Empty(await db.Sessions.ToListAsync());
+        Assert.Empty(await db.GoalCheckIns.ToListAsync());
+    }
+
+    /// <summary>Verifies the rolling week includes the player's today and six prior calendar days only.</summary>
+    [Fact]
+    public async Task Today_RollingWeekUsesThePlayerDate()
+    {
+        await using var host = await ConnectorTestHost.StartAsync();
+        host.Client.DefaultRequestHeaders.Add("Cookie", "TennisTimeZone=America%2FLos_Angeles");
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
+        var today = ConnectorTestHost.Now.AddDays(-1).UtcDateTime.Date;
+        foreach (var day in new[] { -7, -6, 1 })
+        {
+            db.Sessions.Add(new Session
+            {
+                Date = today.AddDays(day),
+                CreatedAt = ConnectorTestHost.Now.UtcDateTime,
+                DurationMinutes = 30
+            });
+        }
+        await db.SaveChangesAsync();
+
+        var home = await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        {
+            ["QuickDuration"] = "45"
+        });
+        Assert.Contains("2 sessions &middot; 75 min on court", home);
+        Assert.Equal(today, (await db.Sessions.SingleAsync(s => s.DurationMinutes == 45)).Date);
+    }
+
+    /// <summary>Verifies a phone workout crosses midnight locally without moving a manual journal date.</summary>
+    [Fact]
+    public async Task Today_WorkoutUsesLocalDayAndPreservesManualDate()
+    {
+        await using var host = await ConnectorTestHost.StartAsync();
+        host.Client.DefaultRequestHeaders.Add("Cookie", "TennisTimeZone=Asia%2FKolkata");
+        await host.SeedAsync(ConnectorTestHost.Workout(1, 6), ConnectorTestHost.Workout(2, 4));
+        await SavePhoneAsync(host, 1);
+        await SaveManualAsync(host, new()
+        {
+            ["Session.Date"] = "2026-09-03",
+            ["Session.ExternalWorkoutId"] = "2"
+        });
+
+        var home = await host.Client.GetStringAsync("/");
+        var journal = await host.Client.GetStringAsync("/History");
+        Assert.Contains("1 session &middot; 60 min on court", home);
+        Assert.Contains("Sep 05, 2026", journal);
+        Assert.Contains("Sep 03, 2026", journal);
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
+        var phone = await db.Sessions.SingleAsync(s => s.ExternalWorkoutId == 1);
+        Assert.Equal(ConnectorTestHost.Now.AddDays(-7).UtcDateTime.Date, phone.Date);
+    }
+
+    /// <summary>Verifies concurrent focus submissions share the last goal slot without splitting its history.</summary>
+    [PostgresFact]
+    public async Task Today_ConcurrentDrillSelectionsUseOneActiveGoal()
+    {
+        await using var host = await ConnectorTestHost.StartAsync();
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
+        foreach (var id in Enumerable.Range(1, 4))
+        {
+            db.DevelopmentGoals.Add(new DevelopmentGoal
+            {
+                Name = $"Goal {id}",
+                CreatedAt = ConnectorTestHost.Now.AddDays(-id).UtcDateTime
+            });
+        }
+        await db.SaveChangesAsync();
+        await host.Client.GetStringAsync("/");
+
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(_ =>
+            PostFormAsync(host, "/", "/?handler=Focus", new() { ["drillId"] = "serve" })));
+        var full = await PostFormAsync(host, "/", "/?handler=Focus", new() { ["drillId"] = "rally" });
+
+        Assert.Contains("Complete or archive", full);
+        var active = await db.DevelopmentGoals.AsNoTracking().Where(g => g.Status == GoalStatuses.Active).ToListAsync();
+        Assert.Equal(5, active.Count);
+        Assert.Single(active, g => g.Name == "Second serve targets");
+    }
+
     /// <summary>Verifies a legitimate zero is reported, rather than confused with an unknown value.</summary>
     [Fact]
     public async Task ManualZero_RemainsReported()
@@ -379,7 +616,32 @@ public sealed class CoachingTrustTests
         var error = await Assert.ThrowsAsync<PostgresException>(() => migrator.MigrateAsync(previousMigration));
         Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
         Assert.Contains("feedback provenance", error.MessageText);
-        Assert.Contains(await db.Sessions.AsNoTracking().ToListAsync(), s => s.EnergyLevel is null);
+        // Newer migrations can already have rolled back; only read the column under test.
+        Assert.True(await db.Sessions.AnyAsync(s => s.ExternalWorkoutId == 2 && s.EnergyLevel == null));
+    }
+
+    /// <summary>Verifies a downgrade cannot discard the selected focus or a skipped practice.</summary>
+    [PostgresFact]
+    public async Task Migration_PracticeFocusPreventsLossyRollback()
+    {
+        await using var host = await ConnectorTestHost.StartAsync();
+        await PostFormAsync(host, "/", "/?handler=Focus", new() { ["drillId"] = "serve" });
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
+        var goal = await db.DevelopmentGoals.SingleAsync();
+        await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        {
+            ["QuickGoalId"] = goal.Id.ToString(),
+            ["QuickFeeling"] = "Skipped",
+            ["QuickDuration"] = "30"
+        });
+
+        var migrator = db.GetService<IMigrator>();
+        var error = await Assert.ThrowsAsync<PostgresException>(
+            () => migrator.MigrateAsync("20260915061206_AddDiagnosticBatches"));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+        Assert.Contains("practice focus", error.MessageText);
+        Assert.Equal(goal.Id, (await db.Sessions.AsNoTracking().SingleAsync()).SkippedGoalId);
     }
 
     /// <summary>Saves only fields accepted by the actual phone endpoint.</summary>

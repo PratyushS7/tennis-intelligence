@@ -40,10 +40,25 @@ Tennis Intelligence follows a **goal-centric development loop**:
 
 ## Features
 
+### Today, Quick log and Journal
+- **Today** (`/`): pick an active goal, add a starter drill or bring a cue from a lesson. The card shows
+  the last two check-ins in playing order and the latest non-empty note for that focus, each dated.
+  The week covers today and the six preceding local dates.
+- **Quick log** (`/?handler=QuickLog`): save minutes, optional session type and one goal check-in.
+  **Didn't try it** keeps the session and reminder without rating the goal. **No goal today** logs just the session.
+- **Journal** (`/History`): revisit notes or return to an active focus. The detailed log, goals, coach,
+  insights, imports and diagnostics are still available under **More** on mobile.
+
+These screens use the existing personal database, not browser-only demo data. They need no recording,
+watch or AI service. Startup applies `20261220150452_PracticeFocus`; a downgrade refuses to discard focus history.
+
+Run `dotnet test .\TennisIntelligence.Tests\TennisIntelligence.Tests.csproj --filter FullyQualifiedName~Today_ReturnVisit`
+to rehearse a three-day gap, a second check-in and a backdated entry using synthetic sessions.
+
 ### 🎯 Goals Hub
 - Create development goals with categories (Technique, Tactical, Mental, Fitness, Fundamentals)
 - Track progress via emoji timeline (😤 Struggled → 😐 Okay → ✅ Clicked)
-- Soft cap of 5 active goals to maintain focus
+- Up to 5 active goals with distinct names
 - Mark goals as completed or archive them
 - Detailed view per goal with full check-in history
 
@@ -56,7 +71,7 @@ Tennis Intelligence follows a **goal-centric development loop**:
 - Match context (opponent level, play style, mental state, result) — collapsible
 - Legacy breakdown & body detail tracking — collapsible
 
-### 📋 Session History
+### 📋 Journal
 - All sessions with ratings, energy, focus results
 - Desktop table + mobile card views
 - Session deletion

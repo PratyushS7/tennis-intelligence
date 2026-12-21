@@ -76,6 +76,10 @@ public sealed class Session
 
     public List<GoalCheckIn> GoalCheckIns { get; set; } = [];
 
+    // Skipping a planned goal is not a check-in or a negative rating.
+    public int? SkippedGoalId { get; internal set; }
+    public DevelopmentGoal? SkippedGoal { get; internal set; }
+
     // Helper properties (not mapped)
     public int? ReportedEnergyLevel => EnergyLevelSource == SessionValueSource.UserReported ? EnergyLevel : null;
     public string? ReportedSessionType => SessionTypeSource == SessionValueSource.UserReported ? SessionType : null;

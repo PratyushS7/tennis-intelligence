@@ -1,0 +1,145 @@
+@model TennisIntelligence.Pages.IndexModel
+@using TennisIntelligence.Models
+@using TennisIntelligence.Services
+@{
+    var focus = Model.Focus;
+    var starter = PracticeService.Drills[0];
+    var availableDrills = PracticeService.Drills.Where(d => !Model.ActiveGoals.Any(g =>
+        string.Equals(g.Name, d.Name, StringComparison.OrdinalIgnoreCase))).ToList();
+    var sessions = Model.LastSevenDays.Sum(day => day.Sessions);
+    var minutes = Model.LastSevenDays.Sum(day => day.Minutes);
+}
+
+<div class="practice-heading">
+    <h1>Next on court</h1>
+    <button type="button" class="practice-link" aria-haspopup="dialog"
+            onclick="document.getElementById('focusPicker').showModal()">Change focus</button>
+</div>
+<div class="today-grid">
+    <section class="practice-card" aria-labelledby="focusName">
+        <svg viewBox="0 0 146 150" class="court-art" aria-hidden="true">
+            <g transform="rotate(23 105 56)" fill="none">
+                <path d="M44 -25H156V119H44ZM57 -25V119M143 -25V119M57 87H143M100 48V87M44 48H156" stroke="#9ed9b8" stroke-width="1.4" opacity=".46" />
+                <path d="M61 101Q63 42 127 31" stroke="#dbfa77" stroke-width="2" stroke-dasharray="4 5" />
+                <circle cx="61" cy="101" r="4" fill="#eff6ee" />
+                <circle cx="123" cy="32" r="12" fill="#dbfa77" />
+                <path d="M111 30Q122 32 124 20M121 44Q123 31 135 33" stroke="#508d53" stroke-width="1.5" />
+            </g>
+        </svg>
+        <span class="practice-kicker">@(focus?.Category ?? "Try a drill")</span>
+        <h2 id="focusName">@(focus?.Name ?? starter.Name)</h2>
+        @if (focus is null)
+        {
+            <p>@starter.Instructions</p>
+            <form method="post" asp-page-handler="Focus">
+                <button class="practice-action" name="drillId" value="@starter.Id">Add to my goals</button>
+            </form>
+            <a class="practice-secondary" asp-page="/Index" asp-page-handler="QuickLog">Log without a goal</a>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(focus.Description))
+            {
+                <p>@focus.Description</p>
+            }
+            @if (Model.Reminder is { } reminder)
+            {
+                <div class="practice-reminder">
+                    <span class="practice-kicker">Your last note &middot; @reminder.Day.ToString("d MMM yyyy")</span>
+                    <p>@reminder.Text</p>
+                </div>
+            }
+            @if (Model.RecentAttempts.Count > 0)
+            {
+                <div class="practice-recap">
+                    <span class="practice-kicker" id="checkInTitle">How this focus felt</span>
+                    <ol aria-labelledby="checkInTitle">
+                        @foreach (var attempt in Model.RecentAttempts)
+                        {
+                            <li>
+                                <time datetime="@attempt.Day.ToString("O")">@attempt.Day.ToString("d MMM yyyy")</time>
+                                <strong>@attempt.Entry.HowItFelt</strong>
+                            </li>
+                        }
+                    </ol>
+                </div>
+            }
+            <a class="practice-action" asp-page="/Index" asp-page-handler="QuickLog">Log a session &rarr;</a>
+            <a class="practice-secondary" asp-page="/GoalDetail" asp-route-id="@focus.Id">View goal</a>
+        }
+    </section>
+    <section class="practice-panel week" aria-labelledby="weekTitle">
+        <div class="d-flex align-items-center justify-content-between">
+            <h2 id="weekTitle">Last 7 days</h2>
+            <a class="practice-link" asp-page="/History">Journal</a>
+        </div>
+        <ol class="practice-days">
+            @foreach (var day in Model.LastSevenDays)
+            {
+                <li class="@(day.Sessions > 0 ? "played" : null)">
+                    <span aria-hidden="true">@day.Date.ToString("ddd")<b>@day.Date.Day</b></span>
+                    <span class="visually-hidden">@day.Date.ToString("D"): @day.Sessions @(day.Sessions == 1 ? "session" : "sessions"), @day.Minutes min</span>
+                </li>
+            }
+        </ol>
+        @if (sessions > 0)
+        {
+            <p>@sessions @(sessions == 1 ? "session" : "sessions") &middot; @minutes min on court</p>
+        }
+        else
+        {
+            <p>No sessions in the last 7 days.</p>
+        }
+    </section>
+</div>
+
+<dialog id="focusPicker" class="practice-panel focus-picker" aria-labelledby="pickerTitle">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+        <h2 id="pickerTitle">Choose one focus</h2>
+        <form method="dialog"><button class="practice-link">Cancel</button></form>
+    </div>
+    <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+    @if (Model.ActiveGoals.Count > 0)
+    {
+        <form method="post" asp-page-handler="Focus">
+            <h3>Your active goals</h3>
+            @foreach (var goal in Model.ActiveGoals)
+            {
+                <button class="focus-option" name="goalId" value="@goal.Id">
+                    @goal.Name
+                    @if (goal.Id == focus?.Id) { <small>Current focus</small> }
+                </button>
+            }
+        </form>
+    }
+    @if (Model.ActiveGoals.Count < DevelopmentGoal.MaxActive)
+    {
+        @if (availableDrills.Count > 0)
+        {
+            <form method="post" asp-page-handler="Focus">
+                <h3>Add a drill to your goals</h3>
+                @foreach (var drill in availableDrills)
+                {
+                    <button class="focus-option" name="drillId" value="@drill.Id">
+                        @drill.Name
+                        <small>@drill.Instructions</small>
+                    </button>
+                }
+            </form>
+        }
+        <form method="post" asp-page-handler="Focus" class="mt-3">
+            <label asp-for="Cue" class="form-label">Or bring your own cue</label>
+            <input asp-for="Cue" class="form-control" maxlength="100" placeholder="A cue from your last lesson" required />
+            <button class="practice-action">Use my focus</button>
+        </form>
+    }
+    else
+    {
+        <p>You have @DevelopmentGoal.MaxActive active goals. Complete or archive one to add another.</p>
+    }
+    <a asp-page="/Goals" class="practice-link mt-2">Manage goals</a>
+</dialog>
+@if (!ViewData.ModelState.IsValid)
+{
+    <script>document.getElementById('focusPicker').showModal();</script>
+}

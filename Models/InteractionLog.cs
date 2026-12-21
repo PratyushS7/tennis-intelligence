@@ -50,5 +50,6 @@ public static class InteractionActions
     public const string GoalCompleted = "GoalCompleted";
     public const string GoalArchived = "GoalArchived";
     public const string GoalCheckInLogged = "GoalCheckInLogged";
+    public const string PracticeFocusSelected = "PracticeFocusSelected";
     public const string WearableDataImported = "WearableDataImported";
 }

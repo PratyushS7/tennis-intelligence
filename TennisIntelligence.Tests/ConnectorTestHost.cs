@@ -74,10 +74,11 @@ internal sealed class ConnectorTestHost : IAsyncDisposable
             if (interceptor is not null) options.AddInterceptors(interceptor);
         });
         builder.Services.AddMemoryCache();
-        builder.Services.AddSingleton(timeProvider ?? new FixedClock());
+        builder.Services.AddSingleton(timeProvider ?? new TestClock());
         builder.Services.AddScoped<TrainingLoadService>();
         builder.Services.AddScoped<ActivityGuidanceService>();
         builder.Services.AddScoped<SessionLogService>();
+        builder.Services.AddScoped<PracticeService>();
         builder.Services.AddScoped<WorkoutHistoryService>();
         builder.Services.AddConnectorDiagnostics();
         builder.Services.AddScoped<WearableImportService>();
@@ -165,11 +166,13 @@ internal sealed class ConnectorTestHost : IAsyncDisposable
         }
     }
 
-    /// <summary>Supplies the same operation timestamp to every request in a test.</summary>
-    private sealed class FixedClock : TimeProvider
+    /// <summary>Starts at the fixture time and can advance between visits.</summary>
+    internal sealed class TestClock : TimeProvider
     {
-        /// <summary>Returns the fixed fixture time.</summary>
-        public override DateTimeOffset GetUtcNow() => Now;
+        internal DateTimeOffset UtcNow { get; set; } = Now;
+
+        /// <summary>Returns the current fixture time.</summary>
+        public override DateTimeOffset GetUtcNow() => UtcNow;
     }
 }
 

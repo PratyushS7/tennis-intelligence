@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
@@ -7,21 +8,30 @@ using TennisIntelligence.Services;
 
 namespace TennisIntelligence.Pages;
 
+/// <summary>Shows the next focus and collects a short post-session check-in.</summary>
 public sealed class IndexModel : PageModel
 {
     private readonly TennisDbContext _db;
-    private readonly InteractionService _interaction;
-    private readonly UserTimeZone _userTimeZone;
+    private readonly PracticeService _practice;
+    private readonly TimeProvider _clock;
 
+    /// <summary>Uses the same goals, sessions and clock as the rest of the website.</summary>
     public IndexModel(
         TennisDbContext db,
-        InteractionService interaction,
-        UserTimeZone userTimeZone)
+        PracticeService practice,
+        TimeProvider clock)
     {
         _db = db;
-        _interaction = interaction;
-        _userTimeZone = userTimeZone;
+        _practice = practice;
+        _clock = clock;
     }
+
+    public bool IsQuickLog { get; private set; }
+    public List<DevelopmentGoal> ActiveGoals { get; private set; } = [];
+    public DevelopmentGoal? Focus => ActiveGoals.FirstOrDefault();
+    internal PracticeReminder? Reminder { get; private set; }
+    internal IReadOnlyList<PracticeCheckIn> RecentAttempts { get; private set; } = [];
+    public List<PracticeDay> LastSevenDays { get; private set; } = [];
 
     public Session? RecentSession { get; set; }
     public int TotalSessions { get; set; }
@@ -34,7 +44,6 @@ public sealed class IndexModel : PageModel
     public int FocusAchievedCount { get; set; }
     public int FocusTotalCount { get; set; }
     public string TopBreakdownArea { get; set; } = "";
-    public int ActiveGoalCount { get; set; }
     public List<Session> RecentSessions { get; set; } = [];
     public string MotivationalMessage { get; set; } = "";
     public string? MilestoneMessage { get; set; }
@@ -51,11 +60,21 @@ public sealed class IndexModel : PageModel
     public string ChartElbow { get; set; } = "[]";
     public string ChartShoulder { get; set; } = "[]";
 
-    // Quick-log properties
+    [BindProperty, StringLength(100, ErrorMessage = "Keep your focus to 100 characters or fewer.")]
+    public string? Cue { get; set; }
+
     [BindProperty]
+    public int? QuickGoalId { get; set; }
+    [BindProperty]
+    public string? QuickFeeling { get; set; }
+    [BindProperty, StringLength(200, ErrorMessage = "Keep your note to 200 characters or fewer.")]
+    public string? QuickNote { get; set; }
+    [BindProperty]
+    public string? QuickSessionType { get; set; }
+    [BindProperty, Range(1, 600, ErrorMessage = "Enter a duration from 1 to 600 minutes.")]
     public int QuickDuration { get; set; } = 60;
-    [BindProperty]
-    public int QuickRating { get; set; }
+    [BindProperty, Range(1, 5, ErrorMessage = "Choose a session rating from 1 to 5.")]
+    public int? QuickRating { get; set; }
     [BindProperty]
     public string? QuickEnergyBefore { get; set; }
     [BindProperty]
@@ -64,20 +83,37 @@ public sealed class IndexModel : PageModel
     public List<string> BreakdownAreaOptions =>
         ["Forehand", "Backhand", "Serve", "Footwork", "Fitness"];
 
-    public async Task OnGetAsync()
+    /// <summary>Loads today's focus even if the player has not logged a session yet.</summary>
+    public async Task OnGetAsync(CancellationToken ct)
     {
-        var sessions = await _db.Sessions.OrderByDescending(s => s.Date).ToListAsync();
+        var now = _clock.GetUtcNow();
+        var zone = UserTimeZone.Resolve(Request);
+        var today = TimeZoneInfo.ConvertTime(now, zone).Date;
+        ActiveGoals = await _practice.ActiveGoals.AsNoTracking().ToListAsync(ct);
+        var history = _db.Sessions.Include(s => s.GoalCheckIns.Where(c => c.Goal.Status == GoalStatuses.Active));
+        var sessions = await PracticeService.CalendarAsync(history, zone, ct);
+        var played = sessions.Where(s => s.Date.Date <= today);
+        var byGoal = played.SelectMany(s => s.GoalCheckIns,
+                (s, checkIn) => new PracticeCheckIn(DateOnly.FromDateTime(s.Date), checkIn))
+            .ToLookup(c => c.Entry.GoalId);
+        if (Focus is { } focus)
+        {
+            Reminder = PracticeService.LastReminder(played, focus.Id);
+            RecentAttempts = byGoal[focus.Id].Take(2).Reverse().ToList();
+        }
+
         TotalSessions = sessions.Count;
-
-        ActiveGoalCount = await _db.DevelopmentGoals.CountAsync(g => g.Status == GoalStatuses.Active);
-
+        var weekStartDate = today.AddDays(-6);
+        var week = played.Where(s => s.Date.Date >= weekStartDate).ToLookup(s => s.Date.Date);
+        LastSevenDays = Enumerable.Range(-6, 7).Select(offset => today.AddDays(offset))
+            .Select(day => new PracticeDay(DateOnly.FromDateTime(day), week[day].Count(), week[day].Sum(s => s.DurationMinutes)))
+            .ToList();
         if (sessions.Count == 0) return;
 
         RecentSession = sessions[0];
         RecentSessions = sessions.Take(5).ToList();
 
         // Days since last session
-        var today = _userTimeZone.Today(Request);
         DaysSinceLastSession = Math.Max(0, (today - RecentSession.Date.Date).Days);
 
         // This week count
@@ -122,16 +158,9 @@ public sealed class IndexModel : PageModel
         ChartElbow = "[" + string.Join(",", chartSessions.Select(s => s.ElbowPain?.ToString() ?? "null")) + "]";
         ChartShoulder = "[" + string.Join(",", chartSessions.Select(s => s.ShoulderTightness?.ToString() ?? "null")) + "]";
 
-        // Load active goals with check-in timelines for the journal view
-        var activeGoals = await _db.DevelopmentGoals
-            .Include(g => g.CheckIns)
-            .Where(g => g.Status == GoalStatuses.Active)
-            .OrderBy(g => g.CreatedAt)
-            .ToListAsync();
-
-        ActiveGoalJourneys = activeGoals.Select(g =>
+        ActiveGoalJourneys = ActiveGoals.Select(g =>
         {
-            var checkIns = g.CheckIns.OrderByDescending(c => c.Id).ToList();
+            var checkIns = byGoal[g.Id].Select(c => c.Entry).ToList();
             var last5 = checkIns.Take(5).Reverse().ToList();
             var trend = GetGoalTrend(last5);
             return new GoalJourney
@@ -142,13 +171,12 @@ public sealed class IndexModel : PageModel
                 TotalCheckIns = checkIns.Count,
                 Last5Emojis = last5.Select(c => GoalFeelings.ToEmoji(c.HowItFelt)).ToList(),
                 Trend = trend,
-                DaysActive = (int)(DateTime.UtcNow - g.CreatedAt).TotalDays,
+                DaysActive = (int)(now.UtcDateTime - g.CreatedAt).TotalDays,
                 ClickedRate = checkIns.Count > 0
                     ? (int)(100.0 * checkIns.Count(c => c.HowItFelt == GoalFeelings.Clicked) / checkIns.Count)
                     : 0
             };
         }).ToList();
-        ActiveGoalCount = ActiveGoalJourneys.Count;
 
         // Generate pre-session tip based on goals and recent patterns
         PreSessionTip = GeneratePreSessionTip(sessions, ActiveGoalJourneys);
@@ -222,32 +250,59 @@ public sealed class IndexModel : PageModel
         return streak;
     }
 
-    public async Task<IActionResult> OnPostQuickLogAsync()
+    /// <summary>Sets a focus before play without creating a session.</summary>
+    public async Task<IActionResult> OnPostFocusAsync(int? goalId, string? drillId, CancellationToken ct)
     {
-        var today = _userTimeZone.Today(Request);
+        if (ModelState.IsValid)
+        {
+            var error = await _practice.ChooseAsync(goalId, drillId, Cue, _clock.GetUtcNow(), ct);
+            if (error is null) return RedirectToPage();
+            ModelState.AddModelError(string.Empty, error.ErrorMessage!);
+        }
+
+        await OnGetAsync(ct);
+        return Page();
+    }
+
+    /// <summary>Opens the short form with the current focus selected.</summary>
+    public async Task OnGetQuickLogAsync(CancellationToken ct)
+    {
+        IsQuickLog = true;
+        ActiveGoals = await _practice.ActiveGoals.AsNoTracking().ToListAsync(ct);
+        QuickGoalId = Focus?.Id;
+    }
+
+    /// <summary>Preserves the player's input when a session cannot be saved.</summary>
+    public async Task<IActionResult> OnPostQuickLogAsync(CancellationToken ct)
+    {
+        var now = _clock.GetUtcNow();
         var session = new Session
         {
-            Date = DateTime.SpecifyKind(today, DateTimeKind.Utc),
-            DurationMinutes = QuickDuration is >= 1 and <= 600 ? QuickDuration : 60,
+            Date = DateTime.SpecifyKind(UserTimeZone.LocalDate(Request, now), DateTimeKind.Utc),
+            DurationMinutes = QuickDuration,
+            SessionType = QuickSessionType,
             EnergyBefore = QuickEnergyBefore,
-            SessionRating = QuickRating is >= 1 and <= 5 ? QuickRating : null,
+            SessionRating = QuickRating,
             BreakdownAreas = string.Join(
                 ",",
                 QuickBreakdowns
                     .Where(SessionVocabulary.IsKnownBreakdownArea)
-                    .Distinct(StringComparer.OrdinalIgnoreCase)),
-            BreakdownReasons = string.Empty,
-            FocusArea = string.Empty,
-            Notes = string.Empty,
-            CreatedAt = DateTime.UtcNow
+                    .Distinct(StringComparer.OrdinalIgnoreCase))
         };
 
-        _db.Sessions.Add(session);
-        await _db.SaveChangesAsync();
+        if (ModelState.IsValid)
+        {
+            var error = await _practice.LogAsync(session, QuickGoalId, QuickFeeling, QuickNote, now, ct);
+            if (error is not null) ModelState.AddModelError(string.Empty, error.ErrorMessage!);
+        }
+        if (!ModelState.IsValid)
+        {
+            IsQuickLog = true;
+            ActiveGoals = await _practice.ActiveGoals.AsNoTracking().ToListAsync(ct);
+            return Page();
+        }
 
-        await _interaction.LogAsync(PageNames.Home, InteractionActions.SessionLogged, "quick-log");
-
-        TempData["Success"] = "Quick session logged! 🎾⚡";
+        TempData["Success"] = "Session saved in your journal.";
         TempData["ShowDebrief"] = true;
         return RedirectToPage();
     }
@@ -311,6 +366,9 @@ public sealed class IndexModel : PageModel
             : null;
     }
 }
+
+/// <summary>One local calendar day in the rolling week.</summary>
+public sealed record PracticeDay(DateOnly Date, int Sessions, int Minutes);
 
 public sealed class GoalJourney
 {

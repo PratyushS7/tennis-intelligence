@@ -48,16 +48,27 @@
     <link rel="stylesheet" href="~/TennisIntelligence.styles.css" asp-append-version="true" />
     <script src="~/js/site.js" asp-append-version="true"></script>
 </head>
-<body>
+@{
+    var currentPage = ViewContext.RouteData.Values["page"]?.ToString() ?? "";
+    var quickLog = ViewData["QuickLog"] is true;
+    var practicePage = currentPage is "/Index" or "/History";
+}
+<body class="@(practicePage ? "practice-page" : null)">
     <!-- Top nav (visible on desktop, hidden on mobile) -->
     <header class="d-none d-md-block">
-        <nav class="navbar navbar-expand-md navbar-light bg-success shadow-sm mb-3">
+        <nav class="navbar navbar-expand-md navbar-dark bg-success shadow-sm mb-3">
             <div class="container">
                 <a class="navbar-brand text-white fw-bold" asp-page="/Index">🎾 Tennis Intelligence</a>
                 <div class="navbar-collapse collapse d-md-inline-flex justify-content-between">
                     <ul class="navbar-nav flex-grow-1">
                         <li class="nav-item">
-                            <a class="nav-link text-white" asp-page="/LogSession">📝 Log</a>
+                            <a class="nav-link text-white" asp-page="/Index">Today</a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link text-white" asp-page="/Index" asp-page-handler="QuickLog">Quick log</a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link text-white" asp-page="/History">Journal</a>
                         </li>
                         <li class="nav-item">
                             <a class="nav-link text-white" asp-page="/Goals">🎯 Goals</a>
@@ -70,7 +81,7 @@
                                 📊 More
                             </a>
                             <ul class="dropdown-menu">
-                                <li><a class="dropdown-item" asp-page="/History">📋 History</a></li>
+                                <li><a class="dropdown-item" asp-page="/LogSession">Detailed log</a></li>
                                 <li><a class="dropdown-item" asp-page="/Insights">📈 Insights</a></li>
                                 <li><a class="dropdown-item" asp-page="/Imports">⌚ Imports</a></li>
                                 <li><a class="dropdown-item" asp-page="/Diagnostics">Diagnostics</a></li>
@@ -83,8 +94,15 @@
     </header>
 
     <!-- Mobile top bar (slim, just branding) -->
-    <header class="d-md-none bg-success text-white text-center py-2 shadow-sm mb-2">
-        <a asp-page="/Index" class="text-white text-decoration-none fw-bold" style="font-size: 1.1rem;">🎾 Tennis Intelligence</a>
+    <header class="d-md-none mobile-brand">
+        <a asp-page="/Index">
+            <svg viewBox="0 0 36 36" width="33" height="33" aria-hidden="true">
+                <rect width="36" height="36" rx="11" fill="#09543e" />
+                <circle cx="18" cy="18" r="12" fill="#dbfa77" />
+                <path d="M6 16Q17 19 20 6M16 30Q19 17 30 20" fill="none" stroke="#09543e" stroke-width="2" />
+            </svg>
+            Tennis Intelligence
+        </a>
     </header>
 
     <div class="container mobile-container">
@@ -100,52 +118,38 @@
     </footer>
 
     <!-- Bottom navigation for mobile -->
-    <nav class="mobile-bottom-nav d-md-none">
-        @{
-            var currentPage = ViewContext.RouteData.Values["page"]?.ToString() ?? "";
-        }
-        <a asp-page="/Index" class="bottom-nav-item @(currentPage == "/Index" ? "active" : "")">
-            <span class="bottom-nav-icon">🏠</span>
-            <span class="bottom-nav-label">Home</span>
+    <nav class="mobile-bottom-nav d-md-none" aria-label="Main">
+        <a asp-page="/Index" class="bottom-nav-item" aria-current="@(currentPage == "/Index" && !quickLog ? "page" : null)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10L12 3L21 10V21H14V14H10V21H3Z" /></svg>
+            Today
         </a>
-        <a asp-page="/LogSession" class="bottom-nav-item @(currentPage == "/LogSession" ? "active" : "")">
-            <span class="bottom-nav-icon">📝</span>
-            <span class="bottom-nav-label">Log</span>
+        <a asp-page="/Index" asp-page-handler="QuickLog" class="bottom-nav-item" aria-current="@(quickLog ? "page" : null)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" /><path d="M12 8V16M8 12H16" /></svg>
+            Quick log
         </a>
-        <a asp-page="/Goals" class="bottom-nav-item @(currentPage == "/Goals" || currentPage == "/GoalDetail" ? "active" : "")">
-            <span class="bottom-nav-icon">🎯</span>
-            <span class="bottom-nav-label">Goals</span>
+        <a asp-page="/History" class="bottom-nav-item" aria-current="@(currentPage == "/History" ? "page" : null)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3H20V21H6A2 2 0 0 1 4 19V5A2 2 0 0 1 6 3ZM4 19Q4 17 6 17H20M9 8H15M9 12H13" /></svg>
+            Journal
         </a>
-        <a asp-page="/Coach" class="bottom-nav-item @(currentPage == "/Coach" ? "active" : "")">
-            <span class="bottom-nav-icon">🤖</span>
-            <span class="bottom-nav-label">Coach</span>
-        </a>
-        <a href="#" class="bottom-nav-item @(currentPage == "/History" || currentPage == "/Insights" || currentPage == "/Imports" || currentPage == "/Diagnostics" ? "active" : "")" data-bs-toggle="offcanvas" data-bs-target="#moreMenu">
-            <span class="bottom-nav-icon">📊</span>
-            <span class="bottom-nav-label">More</span>
-        </a>
+        <button type="button" class="bottom-nav-item @(!practicePage ? "active" : "")" data-bs-toggle="offcanvas"
+                data-bs-target="#moreMenu" aria-controls="moreMenu">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6H20M4 12H20M4 18H20" /></svg>
+            More
+        </button>
     </nav>
 
     <!-- Mobile "More" offcanvas menu -->
-    <div class="offcanvas offcanvas-bottom d-md-none" tabindex="-1" id="moreMenu" style="height: auto;">
+    <div class="offcanvas offcanvas-bottom d-md-none" tabindex="-1" id="moreMenu" aria-label="More options" style="height: auto;">
         <div class="offcanvas-body py-3">
-            <div class="d-flex justify-content-around text-center">
-                <a asp-page="/History" class="text-decoration-none text-dark">
-                    <div style="font-size: 1.5rem;">📋</div>
-                    <div class="small">History</div>
-                </a>
-                <a asp-page="/Insights" class="text-decoration-none text-dark">
-                    <div style="font-size: 1.5rem;">📈</div>
-                    <div class="small">Insights</div>
-                </a>
-                <a asp-page="/Imports" class="text-decoration-none text-dark">
-                    <div style="font-size: 1.5rem;">⌚</div>
-                    <div class="small">Imports</div>
-                </a>
-                <a asp-page="/Diagnostics" class="text-decoration-none text-dark">
-                    <div class="small">Diagnostics</div>
-                </a>
+            <div class="more-links">
+                <a asp-page="/LogSession">Detailed log</a>
+                <a asp-page="/Goals">Goals</a>
+                <a asp-page="/Coach">Coach</a>
+                <a asp-page="/Insights">Insights</a>
+                <a asp-page="/Imports">Imports</a>
+                <a asp-page="/Diagnostics">Diagnostics</a>
             </div>
+            <button type="button" class="btn btn-light w-100 mt-2" data-bs-dismiss="offcanvas">Close</button>
         </div>
     </div>
 

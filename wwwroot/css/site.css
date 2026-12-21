@@ -11,6 +11,12 @@ html {
 html {
   position: relative;
   min-height: 100%;
+  --court: #09543e;
+  --ink: #143e33;
+  --muted: #536b61;
+  --lime: #dbfa77;
+  --line: #dce3d9;
+  --soft: #edf2e9;
 }
 
 body {
@@ -19,49 +25,87 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* ===== Bottom Navigation (Mobile) ===== */
+/* ===== Mobile navigation ===== */
+.mobile-brand {
+  border-bottom: 1px solid var(--line);
+  margin: 0 18px 16px;
+  padding: 16px 0;
+}
+
+.mobile-brand a {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 17px;
+  font-weight: 750;
+  letter-spacing: -.5px;
+}
+
 .mobile-bottom-nav {
   position: fixed;
   bottom: 0;
   left: 0;
   right: 0;
   background: #fff;
-  border-top: 1px solid #dee2e6;
+  border-top: 1px solid var(--line);
   display: flex;
   justify-content: space-around;
   align-items: center;
-  height: 64px;
-  z-index: 1050;
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-  box-shadow: 0 -2px 8px rgba(0,0,0,0.08);
+  z-index: 1030;
+  padding: 6px 10px calc(6px + env(safe-area-inset-bottom, 0px));
 }
 
-.bottom-nav-item {
+.mobile-bottom-nav .bottom-nav-item {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-decoration: none;
-  color: #6c757d;
-  font-size: 0.7rem;
-  padding: 6px 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  background: transparent;
+  border: 0;
+  border-radius: 16px;
+  gap: 4px;
+  min-height: 56px;
+  padding: 0;
   flex: 1;
   transition: color 0.15s;
 }
 
-.bottom-nav-item.active {
-  color: #198754;
+.mobile-bottom-nav .bottom-nav-item:is(.active, [aria-current]) {
+  color: var(--court);
+  background: var(--soft);
   font-weight: 700;
 }
 
-.bottom-nav-icon {
-  font-size: 1.4rem;
-  line-height: 1;
-  margin-bottom: 2px;
+.bottom-nav-item svg {
+  width: 22px;
+  height: 22px;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
 }
 
-.bottom-nav-label {
-  line-height: 1;
+.more-links {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.more-links a {
+  padding: 12px;
+  background: var(--soft);
+  border-radius: 12px;
+  text-decoration: none;
+  color: var(--court);
+  font-weight: 600;
+  text-align: center;
 }
 
 /* Add bottom padding on mobile so content doesn't hide behind nav */
@@ -205,3 +249,200 @@ html {
 .form-select:focus {
   box-shadow: 0 0 0 0.2rem rgba(25, 135, 84, 0.25);
 }
+
+/* ===== Today, quick log and journal ===== */
+.practice-page {
+  background: #f5f6ef;
+  color: var(--ink);
+  font: 16px/1.45 system-ui, sans-serif;
+}
+
+.practice-page .mobile-container {
+  max-width: 1000px;
+  padding-inline: clamp(14px, 4.6vw, 20px);
+}
+
+.practice-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 16px 0;
+}
+
+.practice-heading h1 {
+  font-size: clamp(25px, 7.5vw, 34px);
+  font-weight: 750;
+  letter-spacing: -1.2px;
+  margin: 0;
+}
+
+.practice-link, .practice-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--court);
+  font-size: 14px;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.practice-link:hover, .journal-focus a:hover { color: #032b1f; }
+.practice-secondary, .practice-secondary:hover { color: white; width: 100%; }
+
+.today-grid {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+@media (min-width: 768px) {
+  .today-grid { grid-template-columns: 1.2fr 1fr; align-items: start; }
+}
+
+.practice-panel, .practice-card {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 21px;
+  padding: clamp(14px, 4vw, 20px);
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  min-width: 0;
+}
+
+.practice-panel h2 {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -.4px;
+  margin: 0;
+}
+
+.practice-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding-bottom: 6px;
+  background: linear-gradient(118deg, #0a4b3b, #105e45);
+  color: white;
+}
+
+.court-art {
+  position: absolute;
+  width: 35%;
+  max-width: 138px;
+  right: 3px;
+  top: -12px;
+  z-index: -1;
+  mask-image: linear-gradient(black 70%, transparent 98%);
+}
+
+.practice-kicker {
+  color: var(--lime);
+  font-size: 11px;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 1.45px;
+}
+
+.practice-card h2 {
+  font-size: clamp(24px, 7vw, 32px);
+  font-weight: 750;
+  letter-spacing: -1px;
+  line-height: 1.1;
+  text-wrap: balance;
+  max-width: 70%;
+  margin: 17px 0 12px;
+}
+
+.practice-card p { margin: 0; color: #eff8f1; white-space: pre-wrap; }
+.practice-reminder { margin-top: 16px; padding-top: 12px; border-top: 1px solid #ffffff40; }
+.practice-reminder p { font-weight: 600; }
+.practice-recap { margin-top: 12px; }
+.practice-recap ol { display: flex; gap: 8px; padding: 0; margin: 6px 0 0; list-style: none; }
+.practice-recap li { flex: 1; background: #ffffff12; border-radius: 12px; padding: 8px 12px; }
+.practice-recap time { display: block; color: #d2e5dc; font-size: 13px; }
+.practice-recap strong { font-size: 16px; font-weight: 650; }
+
+.practice-action {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  min-height: 52px;
+  border: 0;
+  border-radius: 15px;
+  background: var(--court);
+  color: white;
+  font-weight: 650;
+  text-decoration: none;
+  margin-top: 18px;
+}
+
+.practice-action:hover { background: #063c2c; color: white; }
+.practice-card .practice-action { background: var(--lime); color: var(--ink); }
+.practice-card .practice-action:hover { background: #e8ff9e; }
+
+.practice-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  margin: 16px 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.practice-days b {
+  display: grid;
+  place-items: center;
+  width: min(32px, 100%);
+  aspect-ratio: 1;
+  margin: 5px auto 0;
+  font-size: 14px;
+  border-radius: 50%;
+}
+
+.practice-days .played b { background: var(--court); color: white; }
+.practice-days li:last-child b { outline: 1.5px solid var(--court); outline-offset: 2px; }
+.week p { margin: 0; color: var(--muted); font-size: 14px; }
+.practice-panel summary { font-weight: 650; }
+.focus-picker { width: min(450px, 94%); max-height: 90dvh; }
+.focus-picker::backdrop { background: #072f27aa; }
+.focus-picker h3, .quick-log legend { font-weight: 650; font-size: 15px; }
+.focus-picker h3 { margin: 18px 0 8px; }
+.quick-log { max-width: 540px; margin: auto; }
+.practice-panel .form-label { font-size: 14px; font-weight: 650; }
+.practice-panel :is(.form-control, .form-select) { min-height: 48px; font-size: 16px; border-radius: 12px; }
+
+.focus-option, .feeling-options label, .duration-options button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  color: var(--ink);
+  background: var(--soft);
+  font-weight: 650;
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.focus-option { width: 100%; flex-direction: column; align-items: start; padding: 12px; margin: 8px 0; text-align: left; }
+.focus-option small { font-weight: 450; color: var(--muted); }
+.focus-option:hover, .duration-options button:hover { background: #d9ead8; }
+.duration-options, .feeling-options { display: grid; gap: 8px; font-size: 14px; }
+.duration-options { grid-template-columns: repeat(3, 1fr); margin: 10px 0 18px; }
+.feeling-options { grid-template-columns: 1fr 1fr; }
+.feeling-options input:checked + label { color: white; background: var(--court); }
+.feeling-options input:focus-visible + label { outline: 3px solid #3973cf; outline-offset: 2px; }
+.journal-focus { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 8px; }
+.journal-focus a { font-weight: 700; color: var(--ink); }
+.journal-focus span { background: var(--soft); padding: 4px 10px; border-radius: 20px; font-size: 14px; }
+.journal-focus p, .journal-note { margin: 4px 0; flex-basis: 100%; white-space: pre-wrap; }

@@ -2,7 +2,7 @@
 @model TennisIntelligence.Pages.HistoryModel
 @using TennisIntelligence.Models
 @{
-    ViewData["Title"] = "Session History";
+    ViewData["Title"] = "Journal";
 
     string RatingEmoji(int? rating) => rating switch
     {
@@ -15,7 +15,10 @@
     };
 }
 
-<h2>📋 Session History</h2>
+<div class="practice-heading">
+    <h1>Journal</h1>
+    <a class="practice-link" asp-page="/Index" asp-page-handler="QuickLog">Log a session</a>
+</div>
 
 @if (TempData["Success"] != null)
 {
@@ -27,21 +30,24 @@
 
 @if (!Model.Sessions.Any())
 {
-    <div class="alert alert-info mt-3">
-        No sessions recorded yet. <a asp-page="/LogSession">Log your first session!</a>
+    <div class="practice-panel">
+        <h2>Your first hit goes here</h2>
+        <p class="mt-2">Log a session and leave a reminder for next time.</p>
+        <a class="practice-link" asp-page="/LogSession">Log a past session</a>
     </div>
 }
 else
 {
-    <div class="d-flex align-items-center gap-3 mt-2 mb-2">
-        <p class="text-muted mb-0">@Model.Sessions.Count session(s) recorded</p>
+    <form method="post" asp-page="/Index" asp-page-handler="Focus" id="reuseFocus"></form>
+    <div class="d-flex align-items-center gap-3 mb-3">
+        <p class="text-muted mb-0">@Model.Sessions.Count @(Model.Sessions.Count == 1 ? "session" : "sessions") recorded</p>
         @if (Model.Sessions.Any(session => session.ElbowPain.HasValue || session.ShoulderTightness.HasValue))
         {
             <button class="btn btn-sm btn-outline-secondary" onclick="toggleBodyData()" id="bodyDataToggle">🩺 Show Body Data</button>
         }
     </div>
 
-    <div class="table-responsive d-none d-md-block">
+    <div class="table-responsive practice-panel d-none d-lg-block">
         <table class="table table-striped table-hover align-middle">
             <thead class="table-success">
                 <tr>
@@ -126,26 +132,8 @@ else
                             }
                         </td>
                         <td style="min-width: 220px;">
-                            @if (s.GoalCheckIns.Count > 0)
-                            {
-                                @foreach (var checkIn in s.GoalCheckIns)
-                                {
-                                    <div class="small">
-                                        <a asp-page="/GoalDetail" asp-route-id="@checkIn.GoalId" class="text-decoration-none">
-                                            @GoalFeelings.ToEmoji(checkIn.HowItFelt) @checkIn.Goal.Name
-                                        </a>
-                                        @if (!string.IsNullOrWhiteSpace(checkIn.Note))
-                                        {
-                                            <span class="text-muted">— @checkIn.Note</span>
-                                        }
-                                    </div>
-                                }
-                            }
-                            @if (!string.IsNullOrWhiteSpace(s.Notes))
-                            {
-                                <div class="small text-muted mt-1">📝 @s.Notes</div>
-                            }
-                            @if (s.GoalCheckIns.Count == 0 && string.IsNullOrWhiteSpace(s.Notes))
+                            <partial name="_JournalReflection" model="s" />
+                            @if (s.GoalCheckIns.Count == 0 && s.SkippedGoal is null && string.IsNullOrWhiteSpace(s.Notes))
                             {
                                 <span class="text-muted">—</span>
                             }
@@ -153,7 +141,7 @@ else
                         <td>
                             <form method="post" asp-page-handler="Delete" asp-route-id="@s.Id"
                                   onsubmit="return confirm('Delete this session?')">
-                                <button type="submit" class="btn btn-sm btn-outline-danger">🗑️</button>
+                                <button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Delete session">🗑️</button>
                             </form>
                         </td>
                     </tr>
@@ -163,11 +151,10 @@ else
     </div>
 
     <!-- Mobile-friendly card view -->
-    <div class="d-md-none">
+    <div class="d-lg-none">
         @foreach (var s in Model.Sessions)
         {
-            <div class="card mb-2 shadow-sm">
-                <div class="card-body p-2">
+            <article class="practice-panel mb-3">
                     <div class="d-flex justify-content-between">
                         <div>
                             <strong>@s.Date.ToString("MMM dd, yyyy")</strong>
@@ -178,9 +165,11 @@ else
                         </div>
                         <span>@s.DurationMinutes min</span>
                     </div>
-                    <div class="mt-1">
-                        @RatingEmoji(s.SessionRating) &nbsp; ⚡ @s.EnergyLabel
-                    </div>
+                    <partial name="_JournalReflection" model="s" />
+                    @if (s.SessionRating.HasValue || s.EnergyLevel.HasValue)
+                    {
+                        <div class="mt-1">@RatingEmoji(s.SessionRating) &nbsp; Energy: @s.EnergyLabel</div>
+                    }
                     <div class="mt-1 body-data-mobile" style="display:none;">
                         💪 @(s.ElbowPain?.ToString() ?? "—") &nbsp; 🦴 @(s.ShoulderTightness?.ToString() ?? "—")
                     </div>
@@ -201,35 +190,13 @@ else
                             else if (s.FocusAchieved == false) { <span>❌</span> }
                         </div>
                     }
-                    @if (s.GoalCheckIns.Count > 0)
-                    {
-                        <div class="mt-2">
-                            @foreach (var checkIn in s.GoalCheckIns)
-                            {
-                                <div class="small">
-                                    <a asp-page="/GoalDetail" asp-route-id="@checkIn.GoalId" class="text-decoration-none">
-                                        @GoalFeelings.ToEmoji(checkIn.HowItFelt) @checkIn.Goal.Name
-                                    </a>
-                                    @if (!string.IsNullOrWhiteSpace(checkIn.Note))
-                                    {
-                                        <span class="text-muted">— @checkIn.Note</span>
-                                    }
-                                </div>
-                            }
-                        </div>
-                    }
-                    @if (!string.IsNullOrWhiteSpace(s.Notes))
-                    {
-                        <div class="mt-1 small text-muted">📝 @s.Notes</div>
-                    }
                     <div class="mt-2 text-end">
                         <form method="post" asp-page-handler="Delete" asp-route-id="@s.Id"
                               onsubmit="return confirm('Delete this session?')">
                             <button type="submit" class="btn btn-sm btn-outline-danger">🗑️ Delete</button>
                         </form>
                     </div>
-                </div>
-            </div>
+            </article>
         }
     </div>
 }

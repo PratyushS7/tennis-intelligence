@@ -14,7 +14,7 @@ The architecture is intentionally simple — ASP.NET Core Razor Pages with Postg
 DevelopmentGoal
 ├── Id, Name, Category, Description
 ├── Status (Active / Completed / Archived)
-├── CreatedAt, CompletedAt
+├── CreatedAt, CompletedAt, LastFocusedAt
 └── CheckIns[] ──→ GoalCheckIn
 
 GoalCheckIn
@@ -31,7 +31,7 @@ Session
 ├── BreakdownAreas, BreakdownReasons — legacy comma-separated
 ├── FocusArea, FocusAchieved — legacy focus tracking
 ├── OpponentLevel, PlayStyle, MentalState, MatchResult — match context
-├── Notes
+├── Notes, SkippedGoalId?
 └── GoalCheckIns[] ──→ GoalCheckIn
 
 InteractionLog
@@ -72,6 +72,9 @@ ExternalBodyMeasurement
 - **Session → GoalCheckIns**: one-to-many, cascade delete
 - **GoalCheckIn**: unique constraint on (GoalId, SessionId) — one check-in per goal per session
 - **Session deletion** cascades to remove associated goal check-ins (intentional: deleting evidence of play removes that data point)
+- **Practice focus**: Today uses the most recently selected active goal, falling back to the newest active one.
+  A rating and its reminder belong to `GoalCheckIn`. An explicit skip uses `Session.SkippedGoalId` and
+  `Session.Notes` instead, so goal statistics count only attempts.
 
 ### Design Decisions
 
@@ -95,15 +98,16 @@ ExternalBodyMeasurement
 
 ```
 Pages (Razor Pages)
-  ├── Index (Dashboard)
+  ├── Index (Today, quick log and dashboard)
   ├── LogSession (Session + Goal check-in logging)
   ├── Goals (Goals Hub — create, complete, archive)
   ├── GoalDetail (Per-goal timeline and history)
-  ├── History (Session list)
+  ├── History (Journal)
   ├── Insights (Legacy analytics — hidden from nav in v2)
   └── Coach (AI chat interface)
 
 Services
+  ├── PracticeService — focus selection, reminders, session calendar and quick check-ins
   ├── CoachService — orchestrates AI coaching
   │   ├── BuildContextAsync() — builds SessionContext with goals + usage data
   │   ├── OllamaCoachProvider — LLM-based coaching (llama3.2)

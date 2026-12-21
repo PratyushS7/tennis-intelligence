@@ -7,24 +7,36 @@ namespace TennisIntelligence.Services;
 public sealed class InteractionService
 {
     private readonly TennisDbContext _db;
+    private readonly TimeProvider _clock;
 
-    public InteractionService(TennisDbContext db) => _db = db;
+    /// <summary>Uses the application's clock for recorded interactions.</summary>
+    public InteractionService(TennisDbContext db, TimeProvider clock)
+    {
+        _db = db;
+        _clock = clock;
+    }
 
     public async Task LogAsync(string pageName, string action, string? metadata = null)
+    {
+        Record(pageName, action, _clock.GetUtcNow(), metadata);
+        await _db.SaveChangesAsync();
+    }
+
+    /// <summary>Stages an interaction to be saved with the change it describes.</summary>
+    internal void Record(string pageName, string action, DateTimeOffset timestamp, string? metadata = null)
     {
         _db.InteractionLogs.Add(new InteractionLog
         {
             PageName = pageName,
             Action = action,
             Metadata = metadata,
-            Timestamp = DateTime.UtcNow
+            Timestamp = timestamp.UtcDateTime
         });
-        await _db.SaveChangesAsync();
     }
 
     public async Task<UsageSummary> GetUsageSummaryAsync()
     {
-        var now = DateTime.UtcNow;
+        var now = _clock.GetUtcNow().UtcDateTime;
         var thirtyDaysAgo = now.AddDays(-30);
         var sevenDaysAgo = now.AddDays(-7);
 

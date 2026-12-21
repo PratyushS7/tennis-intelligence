@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using TennisIntelligence.Models;
 
 namespace TennisIntelligence.Data;
@@ -17,6 +18,24 @@ public sealed class TennisDbContext : DbContext
     public DbSet<ExternalBodyMeasurement> ExternalBodyMeasurements => Set<ExternalBodyMeasurement>();
     public DbSet<CoachChatEntry> CoachChatEntries => Set<CoachChatEntry>();
     public DbSet<DiagnosticBatch> DiagnosticBatches => Set<DiagnosticBatch>();
+
+    /// <summary>Serializes the active-goal limit and name check across the two creation forms.</summary>
+    internal async Task<IDbContextTransaction?> BeginGoalCreationAsync(CancellationToken ct)
+    {
+        if (!Database.IsRelational()) return null;
+
+        var transaction = await Database.BeginTransactionAsync(ct);
+        try
+        {
+            await Database.ExecuteSqlRawAsync("LOCK TABLE \"DevelopmentGoals\" IN SHARE ROW EXCLUSIVE MODE", ct);
+            return transaction;
+        }
+        catch
+        {
+            await transaction.DisposeAsync();
+            throw;
+        }
+    }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -47,6 +66,10 @@ public sealed class TennisDbContext : DbContext
             entity.HasOne(e => e.ExternalWorkout)
                   .WithMany()
                   .HasForeignKey(e => e.ExternalWorkoutId)
+                  .OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.SkippedGoal)
+                  .WithMany()
+                  .HasForeignKey(e => e.SkippedGoalId)
                   .OnDelete(DeleteBehavior.SetNull);
         });
 

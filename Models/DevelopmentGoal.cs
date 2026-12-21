@@ -4,6 +4,8 @@ namespace TennisIntelligence.Models;
 
 public sealed class DevelopmentGoal
 {
+    public const int MaxActive = 5;
+
     public int Id { get; set; }
 
     [Required]
@@ -23,6 +25,7 @@ public sealed class DevelopmentGoal
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? CompletedAt { get; set; }
+    public DateTimeOffset? LastFocusedAt { get; internal set; }
 
     public List<GoalCheckIn> CheckIns { get; set; } = [];
 }

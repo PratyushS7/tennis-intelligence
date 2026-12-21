@@ -1,0 +1,31 @@
+@model TennisIntelligence.Models.Session
+@using TennisIntelligence.Models
+@{
+    async Task ShowFocusAsync(DevelopmentGoal goal, string status, string? note)
+    {
+        <div class="journal-focus">
+            <a asp-page="/GoalDetail" asp-route-id="@goal.Id">@goal.Name</a>
+            <span>@status</span>
+            @if (!string.IsNullOrWhiteSpace(note))
+            {
+                <p>@note</p>
+            }
+            @if (goal.Status == GoalStatuses.Active)
+            {
+                <button class="practice-link" form="reuseFocus" name="goalId" value="@goal.Id">Use this focus</button>
+            }
+        </div>
+    }
+}
+@foreach (var checkIn in Model.GoalCheckIns)
+{
+    await ShowFocusAsync(checkIn.Goal, checkIn.HowItFelt, checkIn.Note);
+}
+@if (Model.SkippedGoal is { } skipped)
+{
+    await ShowFocusAsync(skipped, "Not practised", Model.Notes);
+}
+else if (!string.IsNullOrWhiteSpace(Model.Notes))
+{
+    <p class="journal-note">@Model.Notes</p>
+}
