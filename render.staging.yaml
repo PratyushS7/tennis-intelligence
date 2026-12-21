@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: tennis-intelligence-staging
+    plan: free
+    runtime: docker
+    branch: staging
+    autoDeployTrigger: 'off'
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Staging
+      - key: DATABASE_URL
+        sync: false
+      - key: AppAuth__Password
+        generateValue: true

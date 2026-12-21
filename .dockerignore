@@ -1,0 +1,17 @@
+# Only application sources and synthetic test fixtures enter the build context.
+**
+!TennisIntelligence.csproj
+!Program.cs
+!appsettings.json
+!Connectors/*.cs
+!Data/*.cs
+!Filters/*.cs
+!Migrations/*.cs
+!Models/*.cs
+!Pages/**
+!Security/*.cs
+!Services/*.cs
+!wwwroot/**
+!TennisIntelligence.Tests/TennisIntelligence.Tests.csproj
+!TennisIntelligence.Tests/*.cs
+!TennisIntelligence.Tests/Fixtures/diagnostics-batch-v1.json

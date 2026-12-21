@@ -50,7 +50,8 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 builder.Services.AddScoped<InteractionService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<UserTimeZone>();
-builder.Services.AddHostedService<KeepAliveService>();
+if (!builder.Environment.IsStaging())
+    builder.Services.AddHostedService<KeepAliveService>();
 
 var app = builder.Build();
 
@@ -62,6 +63,14 @@ if (string.IsNullOrWhiteSpace(app.Configuration[$"{AppAuthOptions.SectionName}:P
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
+    // Reject a miswired staging service before opening or migrating its database.
+    if (Environment.GetEnvironmentVariable("RENDER_GIT_BRANCH") == "staging" && !app.Environment.IsStaging())
+        throw new InvalidOperationException("The staging branch requires the Staging environment.");
+    if (app.Environment.IsStaging() &&
+        (db.Database.GetDbConnection().Database != "tennis_staging" ||
+         !string.IsNullOrWhiteSpace(app.Configuration[$"{ConnectorOptions.SectionName}:ApiKey"])))
+        throw new InvalidOperationException("Staging requires the tennis_staging database and no paired connector.");
+
     db.Database.Migrate();
 }
 
@@ -79,13 +88,15 @@ app.MapRazorPages()
    .WithStaticAssets();
 
 // Render injects RENDER_GIT_COMMIT, so the running build is identifiable without a dashboard login.
-var startedAt = DateTimeOffset.UtcNow;
-app.MapGet("/api/health", () => Results.Ok(new
+var startedAt = app.Services.GetRequiredService<TimeProvider>().GetUtcNow();
+var commit = Environment.GetEnvironmentVariable("RENDER_GIT_COMMIT") ?? "local";
+var stagingService = app.Environment.IsStaging() ? Environment.GetEnvironmentVariable("RENDER_SERVICE_ID") : null;
+app.MapGet("/api/health", (HttpResponse response) =>
 {
-    status = "ok",
-    commit = Environment.GetEnvironmentVariable("RENDER_GIT_COMMIT") ?? "local",
-    startedAt
-}));
+    if (!string.IsNullOrEmpty(stagingService))
+        response.Headers["X-Tennis-Staging-Service"] = stagingService;
+    return Results.Ok(new { status = "ok", commit, startedAt });
+});
 app.MapConnectorEndpoints();
 
 app.Run();

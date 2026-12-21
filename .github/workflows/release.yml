@@ -1,0 +1,58 @@
+name: Tennis release
+
+on:
+  pull_request:
+  push:
+    branches: [staging, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: .NET 10, PostgreSQL and container checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test, start the release image and rehearse database recovery
+        shell: pwsh
+        run: ./scripts/Test-Release.ps1
+
+  staging:
+    name: Deploy verified commit to staging
+    needs: verify
+    if: >-
+      github.repository == 'PratyushS7/tennis-intelligence' &&
+      github.ref == 'refs/heads/staging' &&
+      vars.STAGING_URL != '' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: tennis-staging
+      # A slower, older verification must not replace a newer pending deployment.
+      queue: max
+    environment: staging
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Reject a superseded build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $head = gh api "repos/$env:GITHUB_REPOSITORY/commits/staging" --jq .sha
+          if ($LASTEXITCODE -ne 0 -or $head -ne $env:GITHUB_SHA) {
+            throw 'Only the latest staging commit can be deployed.'
+          }
+      - name: Deploy and check the running revision
+        shell: pwsh
+        env:
+          STAGING_URL: ${{ vars.STAGING_URL }}
+          STAGING_DEPLOY_HOOK: ${{ secrets.STAGING_DEPLOY_HOOK }}
+        run: ./scripts/Deploy-Staging.ps1

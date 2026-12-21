@@ -26,6 +26,7 @@ A personal tennis development companion. Define goals, track progress session by
 
 Startup applies migrations. Before upgrading an existing database, back it up and stop older site
 instances, including local pairing servers. Old versions cannot enforce player separation.
+See the [release checklist](SETUP.md#release-checklist) **before the first push**.
 
 ## Core Concept
 
