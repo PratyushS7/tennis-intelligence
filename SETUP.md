@@ -10,11 +10,11 @@ With the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), use a
 window with `TENNIS_TEST_POSTGRES` unset:
 
 ```powershell
-dotnet test .\TennisIntelligence.Tests\TennisIntelligence.Tests.csproj --filter "FullyQualifiedName~PlayerAccountTests|FullyQualifiedName~Today_ReturnVisit"
+dotnet test .\TennisIntelligence.Tests\TennisIntelligence.Tests.csproj --filter "FullyQualifiedName~PlayerAccountTests|FullyQualifiedName~Today_ReturnVisit|FullyQualifiedName~Today_WeeklyPlan"
 ```
 
 This runs automated checks, not an interactive website. They sign in two players, check their
-separate journals and simulate a return three days later. Expect zero failures; the migration
+separate journals and simulate a return visit, weekly recap and Sunday reset. Expect zero failures; the migration
 and concurrent invite tests skip without PostgreSQL. For those tests and backup recovery, use
 [the full release rehearsal](#verify-a-candidate).
 
@@ -54,6 +54,8 @@ The owner password is required even in Development, including for the local pair
    window, open the same site, select **I have an invitation**, and finish [player setup](README.md#player-accounts).
 3. Follow [First practice](README.md#first-practice) with a sample reminder. Reload the player's
    **Today** page and confirm the note appears. The owner's **Journal** should not show it.
+4. With a target of two, save a second practice. Check [This week](README.md#this-week) for
+   **2 of 2** and the recap. **Edit target** to three to see the next drill without losing either log.
 
 To check the local site without creating data, run `.\scripts\Test-Deployment.ps1 -BaseUrl http://localhost:5082`
 from a second PowerShell 7.4+ window in the website folder. Expect `Healthy revision local; journal requires sign-in.`

@@ -91,13 +91,80 @@ public sealed class PlayerAccountTests
         var today = await a.GetStringAsync("/");
         Assert.Contains("Advanced", today);
         Assert.Contains("Weekly goal: 4 sessions", today);
+        Assert.Contains("1 of 4 sessions", today);
         Assert.Contains("Match play", today);
         Assert.Contains("One private reminder", today);
         Assert.DoesNotContain("Other private reminder", today);
-        Assert.Contains("Weekly goal: 2 sessions", await b.GetStringAsync("/"));
+        var otherToday = await b.GetStringAsync("/");
+        Assert.Contains("Weekly goal: 2 sessions", otherToday);
+        Assert.Contains("1 of 2 sessions", otherToday);
         Assert.DoesNotContain("One private reminder", await b.GetStringAsync("/History"));
         Assert.DoesNotContain("First focus", await host.Client.GetStringAsync("/Goals"));
         Assert.DoesNotContain("First focus", await host.Client.GetStringAsync("/History"));
+    }
+
+    /// <summary>Verifies the next drill, recap and Sunday reset through an invited player's journal.</summary>
+    [Fact]
+    public async Task Today_WeeklyPlanFollowsThePlayersServeCheckIns()
+    {
+        var clock = new TestClock { UtcNow = new DateTimeOffset(2026, 9, 9, 9, 0, 0, TimeSpan.Zero) };
+        await using var host = await StartWebAsync(timeProvider: clock);
+        using var player = Browser(host);
+        await EnrollAsync(host, player, "server");
+        var profile = Profile("Intermediate", "2", "Solo drills", "");
+        profile["DrillId"] = "serve";
+        using var saved = await SubmitAsync(player, "/Profile", "/Profile", profile);
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+
+        var first = await player.GetStringAsync("/");
+        Assert.Contains("0 of 2 sessions", first);
+        Assert.Contains("Session 1 of 2", first);
+        Assert.Contains("Hit five second serves from each side", first);
+        Assert.Contains("Your first hit goes here", await player.GetStringAsync("/History"));
+        var goal = Regex.Match(first, "href=\"/GoalDetail/(\\d+)\"").Groups[1].Value;
+        Assert.NotEmpty(goal);
+        await LogAsync(player, goal, "Give myself more room");
+
+        clock.UtcNow = clock.UtcNow.AddDays(2);
+        var second = await player.GetStringAsync("/");
+        Assert.Contains("1 of 2 sessions", second);
+        Assert.Contains("Session 2 of 2", second);
+        Assert.Contains("Repeat the ten second serves", second);
+        Assert.Contains("Give myself more room", second);
+        Assert.DoesNotContain("Give myself more room", await host.Client.GetStringAsync("/"));
+
+        using var switchFocus = await SubmitAsync(player, "/", "/?handler=Focus", new() { ["drillId"] = "reset" });
+        Assert.Equal(HttpStatusCode.Redirect, switchFocus.StatusCode);
+        var changed = await player.GetStringAsync("/");
+        Assert.Contains("1 of 2 sessions", changed);
+        Assert.Contains("After each point, take one calm breath", changed);
+        Assert.DoesNotContain("Give myself more room", changed);
+        clock.UtcNow = clock.UtcNow.AddMinutes(5);
+        using var resume = await SubmitAsync(player, "/", "/?handler=Focus", new() { ["goalId"] = goal });
+        Assert.Equal(HttpStatusCode.Redirect, resume.StatusCode);
+        Assert.Contains("Repeat the ten second serves", await player.GetStringAsync("/"));
+        await LogAsync(player, goal, "Aim a little wider");
+
+        var recap = await player.GetStringAsync("/");
+        Assert.Contains("2 of 2 sessions", recap);
+        Assert.Contains("Target met", recap);
+        Assert.Contains("2 check-ins on this focus", recap);
+        Assert.DoesNotContain("Hit five second serves from each side", recap);
+        Assert.DoesNotContain("Session 3 of 2", recap);
+
+        using var revised = await SubmitAsync(player, "/Profile", "/Profile", Profile("Intermediate", "3", "Solo drills", ""));
+        Assert.Equal(HttpStatusCode.Redirect, revised.StatusCode);
+        var expanded = await player.GetStringAsync("/");
+        Assert.Contains("Session 3 of 3", expanded);
+        Assert.Contains("Alternate sides for ten second serves", expanded);
+
+        clock.UtcNow = clock.UtcNow.AddDays(2);
+        var sunday = await player.GetStringAsync("/");
+        Assert.Contains("0 of 3 sessions", sunday);
+        Assert.Contains("Session 1 of 3", sunday);
+        Assert.Contains("Aim a little wider", sunday);
+        Assert.Contains("2 sessions &middot; 70 min on court", sunday);
+        Assert.DoesNotContain("Target met", sunday);
     }
 
     /// <summary>Verifies a saved coaching link cannot display another player's goal after sign-out.</summary>
