@@ -9,6 +9,7 @@ last reminder back on court. You don't need a watch, video, or an AI service.
 |---|---|
 | Join or invite a player | [Player accounts](#player-accounts) |
 | Try the app without recording a match | [First practice](#first-practice) |
+| Plan my next visit and see my progress | [This week](#this-week) |
 | Add the website to my phone | [Home-screen setup](SETUP.md#installing-on-phone-pwa) |
 | Test the practice loop without PostgreSQL | [Quick check](SETUP.md#quick-check-without-a-database) |
 | Run the website in a browser | [Local setup](SETUP.md#local-setup) |
@@ -32,8 +33,21 @@ that the hosted site is running it. See [how to check a release](SETUP.md#check-
 **Didn't try it** saves the session and any reminder without rating the goal. **No goal today**
 keeps a note with the session only. Use **More → Detailed log** for a different date or several goals.
 
-These are your impressions, not technique scores. The weekly target is a session count, not a
-generated training plan. This website does not analyse video.
+These are your impressions, not technique scores. This website does not analyse video.
+
+## This week
+
+Set **Sessions per week** in **My profile** and choose a focus on **Today**. The plan suggests
+what to try, not which days you must play. For example, with two sessions and *Second serve targets*:
+
+1. Try five wide second serves from each side. Expand **After your next check-in** to preview the next drill.
+2. Save a check-in with **Quick log**. At **1 of 2 sessions**, repeat the set using your last note.
+3. At **2 of 2**, **Weekly recap** shows your minutes and how often you checked in on this focus.
+   Keep it for next week or tap **Change focus**. Extra sessions are welcome and shown separately.
+
+Every logged session counts once, including **Didn't try it** and **No goal today**. Only a
+check-in on the chosen focus advances its drill. Changing the target, backdating a log or deleting
+a session updates the plan. Progress resets on Sunday in your local time; the focus and reminder stay.
 
 ## Features
 

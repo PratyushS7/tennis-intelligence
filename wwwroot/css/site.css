@@ -424,6 +424,27 @@ html {
 .practice-days .played b { background: var(--court); color: white; }
 .practice-days li:last-child b { outline: 1.5px solid var(--court); outline-offset: 2px; }
 .week p { margin: 0; color: var(--muted); font-size: 14px; }
+.weekly-plan { border-bottom: 1px solid var(--line); margin-bottom: 8px; padding-bottom: 4px; }
+.plan-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.plan-row strong { font-size: 20px; letter-spacing: -.5px; }
+.plan-row span { color: var(--muted); font-size: 13px; }
+.plan-row a { flex: none; }
+.weekly-plan progress {
+  display: block;
+  width: 100%;
+  height: 10px;
+  margin: 8px 0;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--soft);
+  accent-color: var(--court);
+}
+.weekly-plan progress::-webkit-progress-bar { background: var(--soft); }
+.weekly-plan progress::-webkit-progress-value { background: var(--court); }
+.weekly-plan progress::-moz-progress-bar { background: var(--court); }
+.weekly-plan summary { padding: 12px 0; color: var(--court); font-size: 14px; }
+.week .target-met { color: var(--court); font-weight: 700; margin-bottom: 4px; }
 .practice-panel summary { font-weight: 650; }
 .focus-picker { width: min(450px, 94%); max-height: 90dvh; }
 .focus-picker::backdrop { background: #072f27aa; }

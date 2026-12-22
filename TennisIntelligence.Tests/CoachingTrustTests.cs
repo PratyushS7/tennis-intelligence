@@ -284,6 +284,67 @@ public sealed class CoachingTrustTests
         Assert.DoesNotContain("Try it in the warm-up", await host.Client.GetStringAsync("/"));
     }
 
+    /// <summary>Verifies skips count as visits, not drill attempts, and deletion updates the plan.</summary>
+    [Fact]
+    public async Task Today_WeeklyPlanSeparatesVisitsFromAttempts()
+    {
+        await using var host = await ConnectorTestHost.StartWebAsync();
+        Assert.DoesNotContain("Weekly goal:", await host.Client.GetStringAsync("/"));
+        await PostFormAsync(host, "/Profile", "/Profile", new()
+        {
+            ["Preferences.Level"] = "Beginner",
+            ["Preferences.SessionsPerWeek"] = "2",
+            ["Preferences.PracticeStyle"] = "Solo drills"
+        });
+        await PostFormAsync(host, "/", "/?handler=Focus", new() { ["drillId"] = "serve" });
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
+        var goal = await db.DevelopmentGoals.SingleAsync();
+        var skipped = await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        {
+            ["QuickGoalId"] = goal.Id.ToString(),
+            ["QuickFeeling"] = "Skipped",
+            ["QuickNote"] = "Bring a ball basket",
+            ["QuickDuration"] = "45"
+        });
+        Assert.Contains("1 of 2 sessions", skipped);
+        Assert.Contains("Hit five second serves from each side", skipped);
+        Assert.DoesNotContain("Repeat the ten second serves", skipped);
+        Assert.Contains("Bring a ball basket", skipped);
+
+        var recap = await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new() { ["QuickDuration"] = "30" });
+        Assert.Contains("Target met", recap);
+        Assert.Contains("No check-ins on this focus", recap);
+        var unlinked = await db.Sessions.SingleAsync(s => s.DurationMinutes == 30);
+        await PostFormAsync(host, "/History", $"/History?handler=Delete&id={unlinked.Id}", new());
+        var corrected = await host.Client.GetStringAsync("/");
+        Assert.Contains("1 of 2 sessions", corrected);
+        Assert.DoesNotContain("Target met", corrected);
+    }
+
+    /// <summary>Verifies calendar weeks use local play dates and exclude future or prior-week entries.</summary>
+    [Fact]
+    public async Task Today_WeeklyPlanRollsOverAtLocalSunday()
+    {
+        var clock = new ConnectorTestHost.TestClock { UtcNow = new DateTimeOffset(2026, 9, 13, 6, 30, 0, TimeSpan.Zero) };
+        await using var host = await ConnectorTestHost.StartWebAsync(timeProvider: clock);
+        host.Client.DefaultRequestHeaders.Add("Cookie", "TennisTimeZone=America%2FLos_Angeles");
+        await PostFormAsync(host, "/Profile", "/Profile", new()
+        {
+            ["Preferences.Level"] = "Intermediate",
+            ["Preferences.SessionsPerWeek"] = "3",
+            ["Preferences.PracticeStyle"] = "Partner rallies"
+        });
+        foreach (var date in new[] { "2026-09-12", "2026-09-13", "2026-09-05", "2026-09-06" })
+            await SaveManualAsync(host, new() { ["Session.Date"] = date });
+
+        var saturday = await host.Client.GetStringAsync("/");
+        Assert.Contains("2 of 3 sessions", saturday);
+        Assert.DoesNotContain("Target met", saturday);
+        clock.UtcNow = clock.UtcNow.AddHours(1);
+        Assert.Contains("1 of 3 sessions", await host.Client.GetStringAsync("/"));
+    }
+
     /// <summary>Verifies a stale or invalid check-in keeps the draft and never saves a partial session.</summary>
     [Theory]
     [InlineData("Archived", "Okay", "Practice")]

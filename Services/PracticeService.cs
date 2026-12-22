@@ -6,13 +6,21 @@ using TennisIntelligence.Models;
 namespace TennisIntelligence.Services;
 
 /// <summary>A suggested drill becomes a goal only when the player chooses it.</summary>
-internal sealed record PracticeDrill(string Id, string Name, string Category, string Instructions);
+internal sealed record PracticeDrill(
+    string Id, string Name, string Category, string Instructions, string Repeat, string Variation);
 
 /// <summary>A player's check-in on the date it was played, not the date it was entered.</summary>
 internal sealed record PracticeCheckIn(DateOnly Day, GoalCheckIn Entry);
 
 /// <summary>A reminder can come from a different session than the latest check-in.</summary>
 internal sealed record PracticeReminder(DateOnly Day, string Text);
+
+/// <summary>Session progress and the next two drills for the player's local calendar week.</summary>
+internal sealed record PracticeWeek(
+    DateOnly Start, int? Target, int Sessions, int Minutes, int FocusSessions, string? NextDrill, string? FollowUp)
+{
+    internal bool TargetMet => Target is int target && Sessions >= target;
+}
 
 /// <summary>Connects the next practice focus, session check-in and journal reminder.</summary>
 public sealed class PracticeService(
@@ -25,11 +33,17 @@ public sealed class PracticeService(
     internal static readonly IReadOnlyList<PracticeDrill> Drills =
     [
         new("rally", "Five in a row", GoalCategories.Fundamentals,
-            "Rally crosscourt with a partner. Keep five of your forehands in play in a row, then start another round."),
+            "Rally crosscourt with a partner. Keep five of your forehands in play in a row, then start another round.",
+            "Repeat the crosscourt rally. Count how many times you reach five forehands in a row.",
+            "Start a point with a crosscourt rally. Keep the first five forehands in play before changing direction."),
         new("serve", "Second serve targets", GoalCategories.Technique,
-            "Pick a wide target inside the service box. Hit five second serves from each side and count how many reach your target."),
+            "Pick a wide target inside the service box. Hit five second serves from each side and count how many reach your target.",
+            "Repeat the ten second serves with the same wide target. Count hits on each side separately.",
+            "Alternate sides for ten second serves. Call your target before each toss and count how many you hit."),
         new("reset", "Reset between points", GoalCategories.Mental,
-            "After each point, take one calm breath and choose a target for the next point. Try it for one game.")
+            "After each point, take one calm breath and choose a target for the next point. Try it for one game.",
+            "Repeat the breath and target routine for one game. Notice when you remember it without a prompt.",
+            "Play a tie-break. After each point, pause for one breath and name your next target.")
     ];
 
     /// <summary>Only active goals can be selected or checked in.</summary>
@@ -69,6 +83,45 @@ public sealed class PracticeService(
         }
 
         return null;
+    }
+
+    /// <summary>Every visit counts toward the target. Only a check-in advances the current drill.</summary>
+    internal static PracticeWeek PlanWeek(
+        IEnumerable<Session> calendar, DateOnly today, int? target, DevelopmentGoal? focus)
+    {
+        var start = today.AddDays(-(int)today.DayOfWeek);
+        var sessions = 0;
+        var minutes = 0;
+        var attempts = 0;
+        foreach (var session in calendar)
+        {
+            var day = DateOnly.FromDateTime(session.Date);
+            if (day < start || day > today) continue;
+
+            sessions++;
+            minutes += session.DurationMinutes;
+            if (focus is not null && session.GoalCheckIns.Any(c => c.GoalId == focus.Id))
+                attempts++;
+        }
+
+        var remaining = (target ?? 0) - sessions;
+        return new PracticeWeek(start, target, sessions, minutes, attempts,
+            focus is not null && remaining > 0 ? DrillFor(focus, attempts) : null,
+            focus is not null && remaining > 1 ? DrillFor(focus, attempts + 1) : null);
+    }
+
+    /// <summary>Alternate repetition and variation without mistaking a same-named personal cue for a drill.</summary>
+    private static string DrillFor(DevelopmentGoal focus, int attempts)
+    {
+        if (attempts == 0)
+            return string.IsNullOrWhiteSpace(focus.Description)
+                ? "Try this cue for one short part of your session. Note one thing to remember next time."
+                : focus.Description;
+
+        var drill = Drills.FirstOrDefault(d => d.Name == focus.Name && d.Instructions == focus.Description);
+        return attempts % 2 == 1
+            ? drill?.Repeat ?? "Repeat the same exercise with this cue. Note what felt different this time."
+            : drill?.Variation ?? "Try this cue in a different part of your session. Note when it was easiest to use.";
     }
 
     /// <summary>Chooses an existing goal or adds a drill or personal cue to the same goal list.</summary>

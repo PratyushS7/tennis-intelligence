@@ -34,14 +34,13 @@ public sealed class IndexModel : PageModel
     public DevelopmentGoal? Focus => ActiveGoals.FirstOrDefault();
     internal PracticeReminder? Reminder { get; private set; }
     internal IReadOnlyList<PracticeCheckIn> RecentAttempts { get; private set; } = [];
+    internal PracticeWeek Week { get; private set; } = null!;
     public List<PracticeDay> LastSevenDays { get; private set; } = [];
 
     public Session? RecentSession { get; set; }
     public int TotalSessions { get; set; }
     public int CurrentStreak { get; set; }
-    public int ThisWeekCount { get; set; }
     public PlayerPreferences Preferences { get; private set; } = new();
-    public int WeeklyGoal => Preferences.SessionsPerWeek ?? 3;
     public double? AvgEnergy { get; set; }
     public double AvgElbowPain { get; set; }
     public double AvgShoulderTightness { get; set; }
@@ -108,10 +107,11 @@ public sealed class IndexModel : PageModel
         }
 
         TotalSessions = sessions.Count;
-        var weekStartDate = today.AddDays(-6);
-        var week = played.Where(s => s.Date.Date >= weekStartDate).ToLookup(s => s.Date.Date);
+        Week = PracticeService.PlanWeek(sessions, DateOnly.FromDateTime(today), Preferences.SessionsPerWeek, Focus);
+        var rollingStart = today.AddDays(-6);
+        var days = played.Where(s => s.Date.Date >= rollingStart).ToLookup(s => s.Date.Date);
         LastSevenDays = Enumerable.Range(-6, 7).Select(offset => today.AddDays(offset))
-            .Select(day => new PracticeDay(DateOnly.FromDateTime(day), week[day].Count(), week[day].Sum(s => s.DurationMinutes)))
+            .Select(day => new PracticeDay(DateOnly.FromDateTime(day), days[day].Count(), days[day].Sum(s => s.DurationMinutes)))
             .ToList();
         if (sessions.Count == 0) return;
 
@@ -120,10 +120,6 @@ public sealed class IndexModel : PageModel
 
         // Days since last session
         DaysSinceLastSession = Math.Max(0, (today - RecentSession.Date.Date).Days);
-
-        // This week count
-        var weekStart = today.AddDays(-(int)today.DayOfWeek);
-        ThisWeekCount = sessions.Count(s => s.Date.Date >= weekStart);
 
         // Current streak
         CurrentStreak = CalculateStreak(sessions, today);
@@ -193,7 +189,7 @@ public sealed class IndexModel : PageModel
             return $"🔥 {CurrentStreak}-session streak! You're on fire!";
         if (CurrentStreak >= 3)
             return $"💪 {CurrentStreak} sessions in a row — keep the momentum!";
-        if (ThisWeekCount >= WeeklyGoal)
+        if (Week.TargetMet)
             return "🎉 Weekly goal crushed! You're putting in the work!";
         if (DaysSinceLastSession == 0)
             return "🎾 Great session today! How are you feeling?";

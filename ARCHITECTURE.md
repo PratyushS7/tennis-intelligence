@@ -16,6 +16,7 @@ relative to the website repository.
 |---|---|---|
 | Invite, join, sign in or edit a profile | [Invite](Pages/Invite.cshtml.cs), [Join](Pages/Join.cshtml.cs), [Login](Pages/Login.cshtml.cs), [Profile](Pages/Profile.cshtml.cs) | [PlayerAccountService](Services/PlayerAccountService.cs) and [PlayerAuthentication](Security/PlayerAuthentication.cs) |
 | Pick a focus and return to it | [Today](Pages/_Today.cshtml) → [Index handlers](Pages/Index.cshtml.cs) | [PracticeService](Services/PracticeService.cs) selects the active goal and looks up its reminder |
+| Plan the next visit or review the week | [Today](Pages/_Today.cshtml) and [dashboard](Pages/Index.cshtml) | `PracticeService.PlanWeek` derives both views from the same player-local session calendar |
 | Record a practice | [Quick log](Pages/_QuickLog.cshtml) → `IndexModel.OnPostQuickLogAsync` | `PracticeService.LogAsync` saves the session and the attempted or skipped goal together |
 | Review or add past sessions | [Journal](Pages/History.cshtml.cs), [Detailed log](Pages/LogSession.cshtml.cs) | [Session](Models/Session.cs), [DevelopmentGoal and GoalCheckIn](Models/DevelopmentGoal.cs) |
 | Ask about a goal | [Goal detail](Pages/GoalDetail.cshtml) → [Coach](Pages/Coach.cshtml.cs) | [CoachService](Services/CoachService.cs) builds context. The URL contains a goal ID, not private goal text. |
@@ -30,6 +31,13 @@ exercises the real forms, returning-player recap and unknown versus reported dat
 records the time; `GoalCheckIn` links the player's feeling and note to that goal. Today reads the
 most recent non-empty note for the selected goal, even when a later attempt has no note. Switching
 goals changes which reminder appears; it does not move or delete the original.
+
+**Weekly plan:** `PlanWeek` counts sessions and minutes from local Sunday through today. It
+counts check-ins separately by active goal ID. The first visit uses the goal description;
+later check-ins alternate a repeat and a variation. Only a matching starter name and saved
+instructions get drill-specific prompts. Personal cues use general prompts. There are no
+scheduled rows, writes on behalf of the player or new migrations. The rolling seven-day
+calendar and last reminder can span the Sunday reset.
 
 ## Player boundary
 
@@ -161,7 +169,7 @@ Pages (Razor Pages)
 
 Services
   ├── PlayerAccountService — enrollment, authentication and practice preferences
-  ├── PracticeService — focus selection, reminders, session calendar and quick check-ins
+  ├── PracticeService — focus selection, weekly plan, reminders, session calendar and quick check-ins
   ├── CoachService — orchestrates AI coaching
   │   ├── BuildContextAsync() — builds SessionContext with goals + usage data
   │   ├── OllamaCoachProvider — LLM-based coaching (llama3.2)

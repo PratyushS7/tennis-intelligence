@@ -3,6 +3,7 @@
 @using TennisIntelligence.Services
 @{
     var focus = Model.Focus;
+    var plan = Model.Week;
     var starter = PracticeService.Drills[0];
     var availableDrills = PracticeService.Drills.Where(d => !Model.ActiveGoals.Any(g =>
         string.Equals(g.Name, d.Name, StringComparison.OrdinalIgnoreCase))).ToList();
@@ -11,7 +12,7 @@
 }
 
 <div class="practice-heading">
-    <h1>Next on court</h1>
+    <h1>@(plan.TargetMet && focus is not null ? "Weekly recap" : "Next on court")</h1>
     <button type="button" class="practice-link" aria-haspopup="dialog"
             onclick="document.getElementById('focusPicker').showModal()">Change focus</button>
 </div>
@@ -26,7 +27,18 @@
                 <path d="M111 30Q122 32 124 20M121 44Q123 31 135 33" stroke="#508d53" stroke-width="1.5" />
             </g>
         </svg>
-        <span class="practice-kicker">@(focus?.Category ?? "Try a drill")</span>
+        @if (plan.TargetMet && focus is not null)
+        {
+            <span class="practice-kicker">Target met &middot; @plan.Minutes min on court</span>
+        }
+        else if (plan.NextDrill is not null)
+        {
+            <span class="practice-kicker">Session @(plan.Sessions + 1) of @plan.Target</span>
+        }
+        else
+        {
+            <span class="practice-kicker">@(focus?.Category ?? "Try a drill")</span>
+        }
         <h2 id="focusName">@(focus?.Name ?? starter.Name)</h2>
         @if (focus is null)
         {
@@ -38,9 +50,22 @@
         }
         else
         {
-            @if (!string.IsNullOrWhiteSpace(focus.Description))
+            var instructions = plan.NextDrill ?? focus.Description;
+            @if (plan.TargetMet)
             {
-                <p>@focus.Description</p>
+                @if (plan.FocusSessions > 0)
+                {
+                    <p>@plan.FocusSessions @(plan.FocusSessions == 1 ? "check-in" : "check-ins") on this focus this week.</p>
+                }
+                else
+                {
+                    <p>No check-ins on this focus this week.</p>
+                }
+                <p>Keep it for next week or choose a new focus.</p>
+            }
+            else if (!string.IsNullOrWhiteSpace(instructions))
+            {
+                <p>@instructions</p>
             }
             @if (Model.Reminder is { } reminder)
             {
@@ -68,12 +93,52 @@
             <a class="practice-secondary" asp-page="/GoalDetail" asp-route-id="@focus.Id">View goal</a>
         }
     </section>
-    <section class="practice-panel week" aria-labelledby="weekTitle">
+    <div class="practice-panel week">
+        <section class="weekly-plan" aria-labelledby="planTitle">
+            <div class="plan-row">
+                <h2 id="planTitle">This week</h2>
+                <span>@plan.Start.ToString("d MMM") &ndash; @plan.Start.AddDays(6).ToString("d MMM")</span>
+            </div>
+            @if (plan.Target is int target)
+            {
+                var unit = target == 1 ? "session" : "sessions";
+                var completed = Math.Min(plan.Sessions, target);
+                <div class="plan-row mt-2">
+                    <strong>@completed of @target @unit</strong>
+                    <span>@plan.Minutes min</span>
+                </div>
+                <progress max="@target" value="@completed" aria-label="Weekly goal: @target @unit"></progress>
+                @if (plan.Sessions > target)
+                {
+                    <p class="target-met">+@(plan.Sessions - target) extra @(plan.Sessions - target == 1 ? "session" : "sessions")</p>
+                }
+                else if (focus is null)
+                {
+                    <p>@(plan.TargetMet ? "Target met." : "Choose a focus to plan your next drill.")</p>
+                }
+                else if (plan.FollowUp is { } followUp)
+                {
+                    <details>
+                        <summary>After your next check-in</summary>
+                        <p>@followUp</p>
+                    </details>
+                }
+                <div class="plan-row">
+                    <span>@Model.Preferences.Level &middot; @Model.Preferences.PracticeStyle</span>
+                    <a class="practice-link" asp-page="/Profile">Edit target</a>
+                </div>
+            }
+            else
+            {
+                <p class="mt-2">Set a session target to see your weekly plan.</p>
+                <a class="practice-link" asp-page="/Profile">Set your playing preferences</a>
+            }
+        </section>
         <div class="d-flex align-items-center justify-content-between">
             <h2 id="weekTitle">Last 7 days</h2>
             <a class="practice-link" asp-page="/History">Journal</a>
         </div>
-        <ol class="practice-days">
+        <ol class="practice-days" aria-labelledby="weekTitle">
             @foreach (var day in Model.LastSevenDays)
             {
                 <li class="@(day.Sessions > 0 ? "played" : null)">
@@ -90,16 +155,7 @@
         {
             <p>No sessions in the last 7 days.</p>
         }
-        @if (Model.Preferences.SessionsPerWeek is int target)
-        {
-            <p class="mt-2 pt-2 border-top">@Model.Preferences.Level &middot; @Model.Preferences.PracticeStyle</p>
-            <p>Weekly goal: @target @(target == 1 ? "session" : "sessions")</p>
-        }
-        else
-        {
-            <a class="practice-link" asp-page="/Profile">Set your playing preferences</a>
-        }
-    </section>
+    </div>
 </div>
 
 <dialog id="focusPicker" class="practice-panel focus-picker" aria-labelledby="pickerTitle">
