@@ -545,6 +545,20 @@ namespace TennisIntelligence.Migrations
                     b.ToTable("Invitations");
                 });
 
+            modelBuilder.Entity("TennisIntelligence.Models.QuickLogReceipt", b =>
+                {
+                    b.Property<Guid>("PlayerId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("PlayerId", "Id");
+
+                    b.ToTable("QuickLogReceipts");
+                });
+
             modelBuilder.Entity("TennisIntelligence.Models.Session", b =>
                 {
                     b.Property<int>("Id")
@@ -628,6 +642,9 @@ namespace TennisIntelligence.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("QuickLogId")
+                        .HasColumnType("uuid");
+
                     b.Property<int?>("SessionRating")
                         .HasColumnType("integer");
 
@@ -648,6 +665,9 @@ namespace TennisIntelligence.Migrations
                     b.HasIndex("ExternalWorkoutId")
                         .IsUnique()
                         .HasFilter("\"ExternalWorkoutId\" IS NOT NULL");
+
+                    b.HasIndex("PlayerId", "QuickLogId")
+                        .IsUnique();
 
                     b.HasIndex("PlayerId", "SkippedGoalId");
 
@@ -744,6 +764,15 @@ namespace TennisIntelligence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("TennisIntelligence.Models.QuickLogReceipt", b =>
+                {
+                    b.HasOne("TennisIntelligence.Models.PlayerAccount", null)
+                        .WithMany()
+                        .HasForeignKey("PlayerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("TennisIntelligence.Models.Session", b =>
                 {
                     b.HasOne("TennisIntelligence.Models.ExternalWorkout", "ExternalWorkout")
@@ -756,6 +785,11 @@ namespace TennisIntelligence.Migrations
                         .HasForeignKey("PlayerId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("TennisIntelligence.Models.QuickLogReceipt", null)
+                        .WithOne("Session")
+                        .HasForeignKey("TennisIntelligence.Models.Session", "PlayerId", "QuickLogId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("TennisIntelligence.Models.DevelopmentGoal", "SkippedGoal")
                         .WithMany()
@@ -771,6 +805,11 @@ namespace TennisIntelligence.Migrations
             modelBuilder.Entity("TennisIntelligence.Models.DevelopmentGoal", b =>
                 {
                     b.Navigation("CheckIns");
+                });
+
+            modelBuilder.Entity("TennisIntelligence.Models.QuickLogReceipt", b =>
+                {
+                    b.Navigation("Session");
                 });
 
             modelBuilder.Entity("TennisIntelligence.Models.Session", b =>

@@ -451,6 +451,8 @@ html {
 .focus-picker h3, .quick-log legend { font-weight: 650; font-size: 15px; }
 .focus-picker h3 { margin: 18px 0 8px; }
 .quick-log { max-width: 540px; margin: auto; }
+#quickStatus:not(:empty) { margin-top: 14px; font-weight: 600; color: var(--ink); scroll-margin-bottom: 200px; }
+#quickLog .practice-action:disabled { opacity: .65; }
 .account { overflow-wrap: anywhere; }
 .account .validation-summary-valid, .edit-session .validation-summary-valid { display: none; }
 .account .form-text { color: var(--muted); }

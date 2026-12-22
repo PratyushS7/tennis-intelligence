@@ -34,6 +34,11 @@ that the hosted site is running it. See [how to check a release](SETUP.md#check-
 **Didn't try it** saves the session and any reminder without rating the goal. **No goal today**
 keeps a note with the session only. Use **More → Detailed log** for a different date or several goals.
 
+**Weak connection?** Leave Quick log open. If you see **Retry save**, reconnect and tap it.
+Even if the first save went through, the same form counts once. **Check Journal** before starting
+over. Open a fresh Quick log for a second visit, even on the same day. Unsaved drafts stay only
+in the open tab, not in offline storage.
+
 These are your impressions, not technique scores. This website does not analyse video.
 
 ## This week

@@ -131,15 +131,18 @@ public sealed class CoachingTrustTests
         Assert.DoesNotMatch("name=\"Session.SessionType\"[^>]*checked", form);
         Assert.DoesNotMatch("name=\"Session.EnergyBefore\"[^>]*checked", form);
         await SaveManualAsync(host, new());
-        var quickForm = await host.Client.GetStringAsync("/");
+        var quickForm = await host.Client.GetStringAsync("/?handler=QuickLog");
         Assert.DoesNotMatch("name=\"QuickEnergyBefore\"[^>]*checked", quickForm);
-        await PostFormAsync(host, "/", "/?handler=QuickLog", new()
+        await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new()
         {
-            ["QuickDuration"] = "45", ["QuickRating"] = "4"
+            ["QuickDuration"] = "45",
+            ["QuickRating"] = "4"
         });
-        await PostFormAsync(host, "/", "/?handler=QuickLog", new()
+        await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new()
         {
-            ["QuickDuration"] = "30", ["QuickRating"] = "4", ["QuickEnergyBefore"] = "Normal"
+            ["QuickDuration"] = "30",
+            ["QuickRating"] = "4",
+            ["QuickEnergyBefore"] = "Normal"
         });
 
         using var scope = host.Services.CreateScope();
@@ -692,14 +695,15 @@ public sealed class CoachingTrustTests
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
         var goal = await db.DevelopmentGoals.SingleAsync();
-        await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new()
-        {
-            ["QuickGoalId"] = goal.Id.ToString(),
-            ["QuickFeeling"] = "Skipped",
-            ["QuickDuration"] = "30"
-        });
-
         var migrator = db.GetService<IMigrator>();
+        // Seed a skipped visit from before Quick log receipts guarded their own rollback.
+        await migrator.MigrateAsync("20261222104905_SessionEditRevision");
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "Sessions" ("Date","CreatedAt","DurationMinutes","BreakdownAreas","BreakdownReasons",
+                "EnergyLevelSource","SessionTypeSource","SkippedGoalId","PlayerId")
+            SELECT '2026-09-10T00:00:00Z','2026-09-10T00:00:00Z',30,'','',0,0,"Id","PlayerId"
+            FROM "DevelopmentGoals" WHERE "Id" = {goal.Id};
+            """);
         var error = await Assert.ThrowsAsync<PostgresException>(
             () => migrator.MigrateAsync("20260915061206_AddDiagnosticBatches"));
         Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);

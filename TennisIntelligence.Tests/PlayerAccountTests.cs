@@ -105,6 +105,27 @@ public sealed class PlayerAccountTests
         Assert.DoesNotContain("First focus", await host.Client.GetStringAsync("/History"));
     }
 
+    /// <summary>Verifies the same form ID cannot confirm another player's private save.</summary>
+    [Fact]
+    public async Task QuickLog_ReceiptsAreScopedToTheSignedInPlayer()
+    {
+        await using var host = await StartWebAsync();
+        using var player = Browser(host);
+        await EnrollAsync(host, player, "hitter");
+        await SetUpAsync(player, "Watch the ball");
+        const string route = "/?handler=QuickLog";
+        var fields = new Dictionary<string, string> { ["QuickDuration"] = "30", ["QuickNote"] = "Owner only" };
+        using var saved = await SubmitAsync(host.Client, route, route, fields);
+        fields["QuickNote"] = "Another player";
+        using var second = await SubmitAsync(player, route, route, fields);
+        Assert.Equal(HttpStatusCode.Redirect, second.StatusCode);
+        var journal = await player.GetStringAsync("/History");
+        Assert.Contains("Another player", journal);
+        Assert.DoesNotContain("Owner only", journal);
+        Assert.Contains("Owner only", await host.Client.GetStringAsync("/History"));
+        Assert.DoesNotContain("Another player", await host.Client.GetStringAsync("/History"));
+    }
+
     /// <summary>Verifies the next drill, recap and Sunday reset through an invited player's journal.</summary>
     [Fact]
     public async Task Today_WeeklyPlanFollowsThePlayersServeCheckIns()
@@ -436,7 +457,15 @@ public sealed class PlayerAccountTests
         using var player = Browser(host);
         await EnrollAsync(host, player, "newcomer");
         var goal = await SetUpAsync(player, "Separate goal");
-        await LogAsync(player, goal, "Separate note");
+        using var logged = await SubmitAsync(player, "/LogSession", "/LogSession", new()
+        {
+            ["Session.Date"] = "2026-09-10",
+            ["Session.DurationMinutes"] = "35",
+            ["GoalCheckIns[0].GoalId"] = goal,
+            ["GoalCheckIns[0].WorkedOnIt"] = "true",
+            ["GoalCheckIns[0].Note"] = "Separate note"
+        });
+        Assert.Equal(HttpStatusCode.Redirect, logged.StatusCode);
         foreach (var route in new[] { "/", "/History", "/Goals", "/Coach", "/Insights" })
             Assert.DoesNotContain("Legacy ", await player.GetStringAsync(route));
         using var chat = await SubmitAsync(player, "/Coach", "/Coach", new() { ["UserMessage"] = "New conversation" });

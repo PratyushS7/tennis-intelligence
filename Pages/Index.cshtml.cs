@@ -67,6 +67,8 @@ public sealed class IndexModel : PageModel
     public string? Cue { get; set; }
 
     [BindProperty]
+    public Guid QuickLogId { get; set; }
+    [BindProperty]
     public int? QuickGoalId { get; set; }
     [BindProperty]
     public string? QuickFeeling { get; set; }
@@ -269,6 +271,7 @@ public sealed class IndexModel : PageModel
     public async Task OnGetQuickLogAsync(CancellationToken ct)
     {
         IsQuickLog = true;
+        QuickLogId = Guid.NewGuid();
         ActiveGoals = await _practice.ActiveGoals.AsNoTracking().ToListAsync(ct);
         QuickGoalId = Focus?.Id;
     }
@@ -277,6 +280,7 @@ public sealed class IndexModel : PageModel
     public async Task<IActionResult> OnPostQuickLogAsync(CancellationToken ct)
     {
         var now = _clock.GetUtcNow();
+        var wantsJson = Request.Headers.Accept == "application/json";
         var session = new Session
         {
             Date = DateTime.SpecifyKind(UserTimeZone.LocalDate(Request, now), DateTimeKind.Utc),
@@ -293,19 +297,41 @@ public sealed class IndexModel : PageModel
 
         if (ModelState.IsValid)
         {
-            var error = await _practice.LogAsync(session, QuickGoalId, QuickFeeling, QuickNote, now, ct);
-            if (error is not null) ModelState.AddModelError(string.Empty, error.ErrorMessage!);
+            var entry = new QuickLogRequest(QuickLogId, session, QuickGoalId, QuickFeeling, QuickNote);
+            var result = await _practice.LogAsync(entry, now, HttpContext.TraceIdentifier, ct);
+            switch (result.Outcome)
+            {
+                case QuickLogOutcome.Created:
+                    TempData["Success"] = "Session saved in your journal.";
+                    TempData["ShowDebrief"] = true;
+                    break;
+                case QuickLogOutcome.Replayed:
+                    TempData["Success"] = "Already saved in your journal. No second session was added.";
+                    break;
+                case QuickLogOutcome.Conflict:
+                    Response.StatusCode = StatusCodes.Status409Conflict;
+                    ModelState.AddModelError(string.Empty, result.Message!);
+                    break;
+                case QuickLogOutcome.Invalid:
+                    ModelState.AddModelError(string.Empty, result.Message!);
+                    break;
+            }
         }
         if (!ModelState.IsValid)
         {
+            if (wantsJson)
+            {
+                if (Response.StatusCode != StatusCodes.Status409Conflict)
+                    Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
+                var errors = ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage);
+                return new JsonResult(new { errors });
+            }
             IsQuickLog = true;
             ActiveGoals = await _practice.ActiveGoals.AsNoTracking().ToListAsync(ct);
             return Page();
         }
 
-        TempData["Success"] = "Session saved in your journal.";
-        TempData["ShowDebrief"] = true;
-        return RedirectToPage();
+        return wantsJson ? new JsonResult(new { saved = QuickLogId }) : RedirectToPage();
     }
 
     private static string GetGoalTrend(List<GoalCheckIn> last5)

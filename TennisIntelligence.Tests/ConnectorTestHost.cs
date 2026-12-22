@@ -76,7 +76,16 @@ internal sealed class ConnectorTestHost : IAsyncDisposable
         var token = Regex.Match(form, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"");
         Assert.True(token.Success, "The Razor form must issue an antiforgery token.");
         fields["__RequestVerificationToken"] = WebUtility.HtmlDecode(token.Groups[1].Value);
+        if (post == "/?handler=QuickLog") fields.TryAdd("QuickLogId", QuickLogId(form));
         return await client.PostAsync(post, new FormUrlEncodedContent(fields));
+    }
+
+    /// <summary>Reads the form identity once so two requests can represent the same tap.</summary>
+    internal static string QuickLogId(string form)
+    {
+        var id = Regex.Match(form, "name=\"QuickLogId\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
+        Assert.True(Guid.TryParse(id, out var value) && value != Guid.Empty);
+        return id;
     }
 
     /// <summary>Uses the revision from the rendered form, even when another browser has since saved.</summary>
@@ -228,6 +237,25 @@ internal sealed class ConnectorTestHost : IAsyncDisposable
         finally
         {
             await _app.DisposeAsync();
+        }
+    }
+
+    /// <summary>Holds both session inserts until their duplicate checks have completed.</summary>
+    internal sealed class ConcurrentSessionSaves : SaveChangesInterceptor
+    {
+        private readonly TaskCompletionSource _bothSaving = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _count;
+
+        /// <summary>Exercises the real unique constraint rather than serializing requests in the test.</summary>
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (eventData.Context!.ChangeTracker.Entries<Session>().Any(e => e.State == EntityState.Added))
+            {
+                if (Interlocked.Increment(ref _count) == 2) _bothSaving.TrySetResult();
+                await _bothSaving.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+            }
+            return result;
         }
     }
 

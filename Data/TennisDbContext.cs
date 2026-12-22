@@ -22,6 +22,7 @@ public sealed class TennisDbContext : DbContext
 
     internal DbSet<PlayerAccount> Players => Set<PlayerAccount>();
     internal DbSet<PlayerInvitation> Invitations => Set<PlayerInvitation>();
+    internal DbSet<QuickLogReceipt> QuickLogReceipts => Set<QuickLogReceipt>();
 
     public DbSet<Session> Sessions => Set<Session>();
     public DbSet<InteractionLog> InteractionLogs => Set<InteractionLog>();
@@ -102,6 +103,7 @@ public sealed class TennisDbContext : DbContext
         });
         modelBuilder.Entity<PlayerInvitation>();
         ScopeToPlayer<Session>(modelBuilder);
+        ScopeToPlayer<QuickLogReceipt>(modelBuilder);
         ScopeToPlayer<DevelopmentGoal>(modelBuilder);
         ScopeToPlayer<GoalCheckIn>(modelBuilder);
         ScopeToPlayer<CoachChatEntry>(modelBuilder);
@@ -112,10 +114,19 @@ public sealed class TennisDbContext : DbContext
         modelBuilder.Entity<ExternalBodyMeasurement>().HasQueryFilter(_ => IsOwner);
         modelBuilder.Entity<DiagnosticBatch>().HasQueryFilter(_ => IsOwner);
 
+        modelBuilder.Entity<QuickLogReceipt>(entity =>
+        {
+            entity.HasKey(PlayerKey, nameof(QuickLogReceipt.Id));
+            entity.HasOne(r => r.Session).WithOne()
+                .HasForeignKey<Session>(PlayerKey, nameof(Session.QuickLogId))
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
         modelBuilder.Entity<Session>(entity =>
         {
             entity.HasKey(e => e.Id);
             entity.Property(e => e.EditRevision).IsConcurrencyToken();
+            entity.Property(e => e.QuickLogId);
             entity.Property(e => e.Date).IsRequired();
             entity.Property(e => e.BreakdownAreas).HasMaxLength(500);
             entity.Property(e => e.BreakdownReasons).HasMaxLength(500);

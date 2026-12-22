@@ -227,7 +227,8 @@ public sealed class EditSessionTests
     {
         const string previous = "20261221065034_PlayerAccounts";
         await using var host = await StartWebAsync();
-        using var logged = await SubmitAsync(host.Client, "/?handler=QuickLog", "/?handler=QuickLog", new() { ["QuickDuration"] = "30" });
+        using var logged = await SubmitAsync(host.Client, "/LogSession", "/LogSession",
+            new() { ["Session.Date"] = "2026-09-10", ["Session.DurationMinutes"] = "30" });
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
         var migrator = db.GetService<IMigrator>();

@@ -17,6 +17,7 @@ public sealed class Session
     public int Id { get; set; }
 
     internal int EditRevision { get; set; }
+    internal Guid? QuickLogId { get; set; }
 
     [Required]
     public DateTime Date { get; set; } = DateTime.Today;
@@ -103,4 +104,11 @@ public sealed class Session
 
     public List<string> BreakdownReasonList =>
         string.IsNullOrEmpty(BreakdownReasons) ? [] : BreakdownReasons.Split(',').ToList();
+}
+
+/// <summary>Retains just the form identity after deletion so a late retry cannot recreate a visit.</summary>
+internal sealed class QuickLogReceipt
+{
+    public required Guid Id { get; init; }
+    public Session? Session { get; init; }
 }

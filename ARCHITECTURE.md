@@ -17,7 +17,7 @@ relative to the website repository.
 | Invite, join, sign in or edit a profile | [Invite](Pages/Invite.cshtml.cs), [Join](Pages/Join.cshtml.cs), [Login](Pages/Login.cshtml.cs), [Profile](Pages/Profile.cshtml.cs) | [PlayerAccountService](Services/PlayerAccountService.cs) and [PlayerAuthentication](Security/PlayerAuthentication.cs) |
 | Pick a focus and return to it | [Today](Pages/_Today.cshtml) → [Index handlers](Pages/Index.cshtml.cs) | [PracticeService](Services/PracticeService.cs) selects the active goal and looks up its reminder |
 | Plan the next visit or review the week | [Today](Pages/_Today.cshtml) and [dashboard](Pages/Index.cshtml) | `PracticeService.PlanWeek` derives both views from the same player-local session calendar |
-| Record a practice | [Quick log](Pages/_QuickLog.cshtml) → `IndexModel.OnPostQuickLogAsync` | `PracticeService.LogAsync` saves the session and the attempted or skipped goal together |
+| Record a practice | [Quick log](Pages/_QuickLog.cshtml) → `IndexModel.OnPostQuickLogAsync` | `PracticeService.LogAsync` saves the receipt, visit, focus and events together |
 | Review or add past sessions | [Journal](Pages/History.cshtml.cs), [Detailed log](Pages/LogSession.cshtml.cs) | [Session](Models/Session.cs), [DevelopmentGoal and GoalCheckIn](Models/DevelopmentGoal.cs) |
 | Correct a visit | [Edit session](Pages/EditSession.cshtml.cs) | [SessionEditService](Services/SessionEditService.cs) checks the saved goal links and revision before changing the player's journal |
 | Ask about a goal | [Goal detail](Pages/GoalDetail.cshtml) → [Coach](Pages/Coach.cshtml.cs) | [CoachService](Services/CoachService.cs) builds context. The URL contains a goal ID, not private goal text. |
@@ -29,6 +29,8 @@ exercises the real forms, returning-player recap and unknown versus reported dat
 [loopback test host](TennisIntelligence.Tests/ConnectorTestHost.cs), not the configured website database.
 [EditSessionTests](TennisIntelligence.Tests/EditSessionTests.cs) covers stale forms, concurrent saves,
 historical feedback and linked workouts through that host.
+[QuickLogTests](TennisIntelligence.Tests/QuickLogTests.cs) covers simultaneous submissions,
+lost confirmations, changed drafts and retries after deletion.
 
 **Example:** A player selects *Second serve targets*, logs 30 minutes and leaves a note. `Session`
 records the time; `GoalCheckIn` links the player's feeling and note to that goal. Today reads the
@@ -62,7 +64,7 @@ is not a connector key. Keep private pages and API responses out of the [service
 
 ### Core Entities
 
-`PlayerId` is an EF Core shadow property on sessions, goals, check-ins, coach messages and
+`PlayerId` is an EF Core shadow property on sessions, Quick log receipts, goals, check-ins, coach messages and
 interaction logs. It is not a form field. [Accounts and invitations](Models/PlayerAccount.cs)
 are separate: a pending invite has no access to a journal.
 
@@ -73,6 +75,9 @@ PlayerAccount
 
 PlayerInvitation
 └── Digest, ExpiresAt
+
+QuickLogReceipt
+└── PlayerId + Id (per form) → zero or one Session
 
 DevelopmentGoal
 ├── Id, Name, Category, Description
@@ -94,7 +99,7 @@ Session
 ├── BreakdownAreas, BreakdownReasons — legacy comma-separated
 ├── FocusArea, FocusAchieved — legacy focus tracking
 ├── OpponentLevel, PlayStyle, MentalState, MatchResult — match context
-├── Notes, SkippedGoalId?, EditRevision
+├── Notes, SkippedGoalId?, EditRevision, QuickLogId?
 └── GoalCheckIns[] ──→ GoalCheckIn
 
 InteractionLog
@@ -231,6 +236,16 @@ at revision zero. Edits and deletes lock the player's session before touching it
 EF checks the revision on both paths. Each correction, even to a check-in alone, advances it
 in the same save as the `SessionEdited` event. A stale edit gets HTTP 409; a stale delete
 returns to Journal with a warning. Downgrade refuses to discard nonzero revisions.
+
+[QuickLogReceipts](Migrations/20261222181717_QuickLogReceipts.cs) keys each form by player and
+a random ID. A concurrent insert loses at the receipt key; its whole save rolls back. An unchanged
+retry gets the original acknowledgement, not a second check-in or debrief. Changed or deleted
+visits return 409. Deletion retains only the two IDs, not a copy of the note. Downgrade refuses
+to discard receipts. Existing and non-Quick-log visits have no receipt.
+
+The [browser](wwwroot/js/quick-log.js) keeps inputs in the open page until the response confirms
+that form ID. No private draft enters the service worker cache. Without JavaScript, the same
+antiforgery-protected form uses the normal redirect and the same server-side duplicate check.
 
 - EF Core migrations use `dotnet ef` matching the project's EF Core version.
 - `Database.Migrate()` runs on startup — auto-applies pending migrations

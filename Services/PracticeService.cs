@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using TennisIntelligence.Data;
 using TennisIntelligence.Models;
 
@@ -14,6 +15,29 @@ internal sealed record PracticeCheckIn(DateOnly Day, GoalCheckIn Entry);
 
 /// <summary>A reminder can come from a different session than the latest check-in.</summary>
 internal sealed record PracticeReminder(DateOnly Day, string Text);
+
+/// <summary>One submission of a Quick log form, including the optional focus.</summary>
+internal sealed record QuickLogRequest(Guid Id, Session Session, int? GoalId, string? Feeling, string? Note)
+{
+    public string? Note { get; } = string.IsNullOrWhiteSpace(Note) ? null : Note.Trim();
+
+    /// <summary>A retry can cross midnight, so compare player input rather than server timestamps.</summary>
+    internal bool Matches(Session saved)
+    {
+        var check = saved.GoalCheckIns.SingleOrDefault();
+        var feeling = saved.SkippedGoalId.HasValue ? PracticeService.Skipped : check?.HowItFelt;
+        return saved.EditRevision == 0 && saved.DurationMinutes == Session.DurationMinutes &&
+            saved.SessionType == Session.SessionType && saved.SessionRating == Session.SessionRating &&
+            saved.EnergyBefore == Session.EnergyBefore && saved.BreakdownAreas == Session.BreakdownAreas &&
+            (saved.SkippedGoalId ?? check?.GoalId) == GoalId && feeling == Feeling && (check?.Note ?? saved.Notes) == Note;
+    }
+}
+
+/// <summary>Only a new visit should trigger a post-session debrief.</summary>
+internal enum QuickLogOutcome { Created, Replayed, Invalid, Conflict }
+
+/// <summary>The save outcome and any message the player needs to act on.</summary>
+internal sealed record QuickLogResult(QuickLogOutcome Outcome, string? Message = null);
 
 /// <summary>Session progress and the next two drills for the player's local calendar week.</summary>
 internal sealed record PracticeWeek(
@@ -177,29 +201,33 @@ public sealed class PracticeService(
         return ValidationResult.Success;
     }
 
-    /// <summary>Saves the session and only the check-in the player actually supplied.</summary>
-    internal async Task<ValidationResult?> LogAsync(
-        Session session, int? goalId, string? feeling, string? note, DateTimeOffset now, CancellationToken ct)
+    /// <summary>Saves one visit per form, even if the confirmation never reaches the player.</summary>
+    internal async Task<QuickLogResult> LogAsync(
+        QuickLogRequest request, DateTimeOffset now, string traceId, CancellationToken ct)
     {
+        var (id, session, goalId, feeling, note) = request;
+        if (id == Guid.Empty)
+            return InvalidLog("Copy your note and reopen Quick log to start a new session.", traceId);
         if (session.SessionType is not null && !SessionVocabulary.SessionTypes.Contains(session.SessionType))
-            return Reject("Choose a session type from the list.");
+            return InvalidLog("Choose a session type from the list.", traceId);
         if (session.EnergyBefore is not (null or "Fresh" or "Normal" or "Tired"))
-            return Reject("Choose an energy level from the list.");
+            return InvalidLog("Choose an energy level from the list.", traceId);
         if (feeling is not null && (goalId is null || (feeling != Skipped && !GoalFeelings.All.Contains(feeling))))
-            return Reject("Choose an active focus and a valid check-in.");
+            return InvalidLog("Choose an active focus and a valid check-in.", traceId);
+        if (goalId.HasValue && feeling is null)
+            return InvalidLog("Choose how the focus felt, or select Didn't try it.", traceId);
+
+        var receipt = await ReceiptAsync(id, ct);
+        if (receipt is not null) return Replay(receipt, request, traceId);
 
         session.CreatedAt = now.UtcDateTime;
         session.SessionTypeSource = session.SessionType is null
             ? SessionValueSource.NotReported : SessionValueSource.UserReported;
-        note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         if (goalId.HasValue)
         {
-            if (feeling is null)
-                return Reject("Choose how the focus felt, or select Didn't try it.");
-
             var goal = await ActiveGoals.SingleOrDefaultAsync(g => g.Id == goalId, ct);
             if (goal is null)
-                return Reject("That goal is no longer active. Choose another focus or log without one.");
+                return InvalidLog("That goal is no longer active. Choose another focus or log without one.", traceId);
 
             goal.LastFocusedAt = now;
             if (feeling == Skipped)
@@ -209,7 +237,7 @@ public sealed class PracticeService(
             }
             else
             {
-                session.GoalCheckIns.Add(new GoalCheckIn { Goal = goal, HowItFelt = feeling, Note = note });
+                session.GoalCheckIns.Add(new GoalCheckIn { Goal = goal, HowItFelt = feeling!, Note = note });
                 interaction.Record(PageNames.Home, InteractionActions.GoalCheckInLogged, now, "count:1");
             }
         }
@@ -218,10 +246,48 @@ public sealed class PracticeService(
             session.Notes = note;
         }
 
-        db.Sessions.Add(session);
+        db.QuickLogReceipts.Add(new QuickLogReceipt { Id = id, Session = session });
         interaction.Record(PageNames.Home, InteractionActions.SessionLogged, now, "quick-log");
-        await db.SaveChangesAsync(ct);
-        return ValidationResult.Success;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return new(QuickLogOutcome.Created);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+        { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_QuickLogReceipts" })
+        {
+            // A simultaneous submission won. Its transaction also owns the check-in and events.
+            db.ChangeTracker.Clear();
+            receipt = await ReceiptAsync(id, ct);
+            if (receipt is null) throw;
+            return Replay(receipt, request, traceId);
+        }
+    }
+
+    /// <summary>Looks up the player's original visit even if its goal is no longer active.</summary>
+    private Task<QuickLogReceipt?> ReceiptAsync(Guid id, CancellationToken ct) =>
+        db.QuickLogReceipts.AsNoTracking().Include(r => r.Session!).ThenInclude(s => s.GoalCheckIns)
+            .SingleOrDefaultAsync(r => r.Id == id, ct);
+
+    /// <summary>Never acknowledge a changed draft as saved or overwrite a later correction.</summary>
+    private QuickLogResult Replay(QuickLogReceipt receipt, QuickLogRequest request, string traceId)
+    {
+        if (receipt.Session is { } saved && request.Matches(saved))
+        {
+            logger.LogInformation("Confirmed a previous Quick log save. Trace {TraceId}.", traceId);
+            return new(QuickLogOutcome.Replayed);
+        }
+
+        logger.LogWarning("Rejected a changed or removed Quick log retry. Trace {TraceId}.", traceId);
+        return new(QuickLogOutcome.Conflict,
+            "This form was already saved. No new changes were made. Copy your draft and check Journal.");
+    }
+
+    /// <summary>Validation failures leave the form available for correction.</summary>
+    private QuickLogResult InvalidLog(string message, string traceId)
+    {
+        logger.LogWarning("Rejected Quick log: {Reason} Trace {TraceId}.", message, traceId);
+        return new(QuickLogOutcome.Invalid, message);
     }
 
     /// <summary>Records the reason without logging personal notes.</summary>
