@@ -79,9 +79,17 @@ internal sealed class ConnectorTestHost : IAsyncDisposable
         return await client.PostAsync(post, new FormUrlEncodedContent(fields));
     }
 
+    /// <summary>Uses the revision from the rendered form, even when another browser has since saved.</summary>
+    internal static Dictionary<string, string> EditFields(string form, string minutes)
+    {
+        var revision = Regex.Match(form, "name=\"Edit\\.Revision\"[^>]*value=\"(\\d+)\"").Groups[1].Value;
+        Assert.NotEmpty(revision);
+        return new() { ["Edit.Revision"] = revision, ["Edit.DurationMinutes"] = minutes, ["Edit.SessionNote"] = "" };
+    }
+
     /// <summary>Registers real services and prevents optional PostgreSQL tests from using a remote database.</summary>
     internal static async Task<ConnectorTestHost> StartAsync(
-        string? configuredKey = ApiKey, SaveChangesInterceptor? interceptor = null,
+        string? configuredKey = ApiKey, IInterceptor? interceptor = null,
         HttpMessageHandler? ollamaHandler = null, ILoggerProvider? loggerProvider = null,
         TimeProvider? timeProvider = null)
     {
@@ -130,6 +138,7 @@ internal sealed class ConnectorTestHost : IAsyncDisposable
         builder.Services.AddScoped<TrainingLoadService>();
         builder.Services.AddScoped<ActivityGuidanceService>();
         builder.Services.AddScoped<SessionLogService>();
+        builder.Services.AddScoped<SessionEditService>();
         builder.Services.AddScoped<PracticeService>();
         builder.Services.AddScoped<WorkoutHistoryService>();
         builder.Services.AddConnectorDiagnostics();
@@ -181,8 +190,12 @@ internal sealed class ConnectorTestHost : IAsyncDisposable
         var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
         var batch = new ImportBatch
         {
-            Source = "Test", FileName = "feedback-fixture.json", SchemaVersion = 2,
-            ExportedAt = Now, ImportedAt = Now, TotalRecords = workouts.Length
+            Source = "Test",
+            FileName = "feedback-fixture.json",
+            SchemaVersion = 2,
+            ExportedAt = Now,
+            ImportedAt = Now,
+            TotalRecords = workouts.Length
         };
         foreach (var workout in workouts) workout.LastImportBatch = batch;
         db.ExternalWorkouts.AddRange(workouts);

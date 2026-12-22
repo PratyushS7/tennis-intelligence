@@ -10,12 +10,12 @@ With the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), use a
 window with `TENNIS_TEST_POSTGRES` unset:
 
 ```powershell
-dotnet test .\TennisIntelligence.Tests\TennisIntelligence.Tests.csproj --filter "FullyQualifiedName~PlayerAccountTests|FullyQualifiedName~Today_ReturnVisit|FullyQualifiedName~Today_WeeklyPlan"
+dotnet test .\TennisIntelligence.Tests\TennisIntelligence.Tests.csproj --filter "FullyQualifiedName~PlayerAccountTests|FullyQualifiedName~EditSessionTests|FullyQualifiedName~Today_ReturnVisit|FullyQualifiedName~Today_WeeklyPlan"
 ```
 
-This runs automated checks, not an interactive website. They sign in two players, check their
-separate journals and simulate a return visit, weekly recap and Sunday reset. Expect zero failures; the migration
-and concurrent invite tests skip without PostgreSQL. For those tests and backup recovery, use
+These automated checks sign in two players, correct visits in separate journals and simulate
+a return visit, weekly recap and Sunday reset. Expect zero failures. Migration and concurrent
+invite and edit tests skip without PostgreSQL. For those tests and backup recovery, use
 [the full release rehearsal](#verify-a-candidate).
 
 ## Local setup
@@ -56,6 +56,9 @@ The owner password is required even in Development, including for the local pair
    **Today** page and confirm the note appears. The owner's **Journal** should not show it.
 4. With a target of two, save a second practice. Check [This week](README.md#this-week) for
    **2 of 2** and the recap. **Edit target** to three to see the next drill without losing either log.
+5. In **Journal**, [edit the first session](README.md#edit-a-session). Add 15 minutes and change
+   its reminder. The week should gain 15 minutes but still show two sessions. If the other
+   visit has a newer note for the same focus, that note still appears on Today.
 
 To check the local site without creating data, run `.\scripts\Test-Deployment.ps1 -BaseUrl http://localhost:5082`
 from a second PowerShell 7.4+ window in the website folder. Expect `Healthy revision local; journal requires sign-in.`
@@ -171,5 +174,7 @@ deployment. The hosting provider sets `RENDER_GIT_COMMIT`; plain local runs repo
 3. Run `.\scripts\Test-Deployment.ps1 -BaseUrl <production-https-origin> -Commit <full-tested-sha>`.
    Check owner sign-in and known history before resuming writes. For a failed release, prefer a
    forward fix. Only roll back code when it supports the current schema and ownership rules.
+   `SessionEditRevision` refuses to downgrade a journal with corrected visits. Never reset
+   those revisions: older forms could overwrite or delete newer work.
    Never point a single-user build at a migrated database. For recovery, freeze writes, retain the
    failed database, restore the backup separately and reconcile later writes before switching.

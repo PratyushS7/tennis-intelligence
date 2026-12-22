@@ -24,7 +24,7 @@ public sealed class PlayerAccountTests
     {
         await using var host = await StartWebAsync();
         using var browser = Browser(host);
-        foreach (var route in new[] { "/", "/History", "/Profile", "/Invite", "/Coach", "/Imports", "/Diagnostics" })
+        foreach (var route in new[] { "/", "/History", "/EditSession/1", "/Profile", "/Invite", "/Coach", "/Imports", "/Diagnostics" })
         {
             using var response = await browser.GetAsync(route);
             Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
@@ -32,6 +32,8 @@ public sealed class PlayerAccountTests
         }
         using var denied = await browser.PostAsync("/?handler=QuickLog", new FormUrlEncodedContent([]));
         Assert.Equal(HttpStatusCode.Redirect, denied.StatusCode);
+        using var editDenied = await browser.PostAsync("/EditSession/1", new FormUrlEncodedContent([]));
+        Assert.Equal(HttpStatusCode.Redirect, editDenied.StatusCode);
         await EnrollAsync(host, browser, "visitor");
         foreach (var route in new[] { "/Invite", "/Imports", "/Diagnostics" })
         {
@@ -239,6 +241,50 @@ public sealed class PlayerAccountTests
         Assert.Contains("Your first hit goes here", await browser.GetStringAsync("/History"));
     }
 
+    /// <summary>Verifies corrections move the reminder between skipped and rated visits without duplicating play.</summary>
+    [Fact]
+    public async Task EditSession_CorrectsMinutesAndCheckInOnTheSameVisit()
+    {
+        await using var host = await StartWebAsync();
+        using var player = Browser(host);
+        await EnrollAsync(host, player, "hitter");
+        var goal = await SetUpAsync(player, "Stay balanced");
+        await LogAsync(player, goal, "Original reminder");
+        var journal = await player.GetStringAsync("/History");
+        var link = Regex.Match(journal, "href=\"(/EditSession/\\d+)\"").Groups[1].Value;
+        Assert.NotEmpty(link);
+        var form = await player.GetStringAsync(link);
+        Assert.Contains("Stay balanced", form);
+        Assert.Contains("Original reminder", form);
+        var fields = EditFields(form, "50");
+        fields["Edit.CheckIns[0].GoalId"] = goal;
+        fields["Edit.CheckIns[0].Feeling"] = "Skipped";
+        fields["Edit.CheckIns[0].Note"] = "Try in warm-up";
+        using var skip = await SubmitAsync(player, link, link, fields);
+        Assert.Equal("/History", skip.Headers.Location?.OriginalString);
+        var today = await player.GetStringAsync("/");
+        Assert.Contains("1 of 2 sessions", today);
+        Assert.Contains("50 min", today);
+        Assert.Contains("Try in warm-up", today);
+        Assert.DoesNotContain("Original reminder", today);
+        Assert.DoesNotContain("How this focus felt", today);
+        Assert.Contains("Not practised", await player.GetStringAsync("/History"));
+
+        fields = EditFields(await player.GetStringAsync(link), "50");
+        fields["Edit.CheckIns[0].GoalId"] = goal;
+        fields["Edit.CheckIns[0].Feeling"] = "Clicked";
+        fields["Edit.CheckIns[0].Note"] = "Keep <steady>";
+        using var corrected = await SubmitAsync(player, link, link, fields);
+        Assert.Equal("/History", corrected.Headers.Location?.OriginalString);
+        var after = await player.GetStringAsync("/");
+        Assert.Contains("Clicked", after);
+        Assert.Contains("Keep &lt;steady&gt;", after);
+        Assert.DoesNotContain("Try in warm-up", after);
+        Assert.Contains("Keep &lt;steady&gt;", await player.GetStringAsync($"/GoalDetail/{goal}"));
+        Assert.Contains("1 session recorded", await player.GetStringAsync("/History"));
+        Assert.DoesNotContain("Keep &lt;steady&gt;", await host.Client.GetStringAsync("/History"));
+    }
+
     /// <summary>Verifies foreign goals, sessions and workouts cannot be viewed, linked or modified.</summary>
     [Fact]
     public async Task Journal_ForeignReferencesAreRejectedWithoutChangingEitherJournal()
@@ -260,6 +306,21 @@ public sealed class PlayerAccountTests
 
         using var detail = await player.GetAsync($"/GoalDetail/{goal.Id}");
         Assert.Equal("/Goals", detail.Headers.Location?.OriginalString);
+        var foreign = $"/EditSession/{hit.Id}";
+        using var forbidden = await player.GetAsync(foreign);
+        Assert.Equal(HttpStatusCode.NotFound, forbidden.StatusCode);
+        using var overwrite = await SubmitAsync(player, "/History", foreign, EditFields(await host.Client.GetStringAsync(foreign), "44"));
+        Assert.Equal(HttpStatusCode.NotFound, overwrite.StatusCode);
+        var own = Regex.Match(await player.GetStringAsync("/History"), "href=\"(/EditSession/\\d+)\"").Groups[1].Value;
+        Assert.NotEmpty(own);
+        var form = EditFields(await player.GetStringAsync(own), "44");
+        form["Edit.CheckIns[0].GoalId"] = goal.Id.ToString();
+        form["Edit.CheckIns[0].Feeling"] = "Clicked";
+        form["Edit.CheckIns[0].Note"] = "Not my goal";
+        using var relink = await SubmitAsync(player, own, own, form);
+        Assert.Equal(HttpStatusCode.NotFound, relink.StatusCode);
+        Assert.Contains("35 min", await player.GetStringAsync("/History"));
+        Assert.Equal(hit.DurationMinutes, (await db.Sessions.AsNoTracking().SingleAsync()).DurationMinutes);
         foreach (var post in new[] { $"/Goals?handler=Complete&id={goal.Id}", $"/Goals?handler=Archive&id={goal.Id}",
                                      $"/History?handler=Delete&id={hit.Id}" })
         {
@@ -370,6 +431,7 @@ public sealed class PlayerAccountTests
         Assert.Contains("Legacy goal", await host.Client.GetStringAsync("/History"));
         Assert.Contains("Legacy conversation", await host.Client.GetStringAsync("/Coach"));
         Assert.True(await db.InteractionLogs.AnyAsync(l => l.Action == "Legacy interaction"));
+        Assert.Contains("Legacy reminder", await host.Client.GetStringAsync("/EditSession/89"));
 
         using var player = Browser(host);
         await EnrollAsync(host, player, "newcomer");
@@ -387,7 +449,21 @@ public sealed class PlayerAccountTests
         Assert.Contains("Legacy conversation", await host.Client.GetStringAsync("/Coach"));
         var error = await Assert.ThrowsAsync<PostgresException>(() => migrator.MigrateAsync(before));
         Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+        Assert.Contains("merging private journals", error.MessageText);
+        // A newer migration can roll back before the player boundary refuses to downgrade.
+        await migrator.MigrateAsync();
         Assert.Contains("Separate note", await player.GetStringAsync("/History"));
+
+        var fields = EditFields(await host.Client.GetStringAsync("/EditSession/89"), "40");
+        fields["Edit.CheckIns[0].GoalId"] = "87";
+        fields["Edit.CheckIns[0].Feeling"] = "Okay";
+        fields["Edit.CheckIns[0].Note"] = "Legacy reminder";
+        using var edited = await SubmitAsync(host.Client, "/EditSession/89", "/EditSession/89", fields);
+        var journal = await edited.Content.ReadAsStringAsync();
+        Assert.Contains("Session updated.", journal);
+        Assert.Contains("40 min", journal);
+        Assert.Contains("Legacy reminder", journal);
+        Assert.DoesNotContain("Legacy reminder", await player.GetStringAsync("/History"));
     }
 
     /// <summary>Creates an empty cookie jar without automatically following access redirects.</summary>

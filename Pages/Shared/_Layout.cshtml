@@ -52,7 +52,8 @@
 @{
     var currentPage = ViewContext.RouteData.Values["page"]?.ToString() ?? "";
     var quickLog = ViewData["QuickLog"] is true;
-    var practicePage = currentPage is "/Index" or "/History";
+    var journalPage = currentPage is "/History" or "/EditSession";
+    var practicePage = currentPage == "/Index" || journalPage;
     var signedIn = User.Identity?.IsAuthenticated == true;
     var accountPage = currentPage is "/Login" or "/Join" or "/Profile" or "/Invite";
 }
@@ -148,7 +149,7 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" /><path d="M12 8V16M8 12H16" /></svg>
             Quick log
         </a>
-        <a asp-page="/History" class="bottom-nav-item" aria-current="@(currentPage == "/History" ? "page" : null)">
+        <a asp-page="/History" class="bottom-nav-item" aria-current="@(journalPage ? "page" : null)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3H20V21H6A2 2 0 0 1 4 19V5A2 2 0 0 1 6 3ZM4 19Q4 17 6 17H20M9 8H15M9 12H13" /></svg>
             Journal
         </a>

@@ -1,0 +1,80 @@
+@page "{id:int:min(1)}"
+@model EditSessionModel
+@using TennisIntelligence.Models
+@using TennisIntelligence.Services
+@{
+    ViewData["Title"] = "Edit session";
+    var feelings = Model.Edit.CanSkip ? GoalFeelings.All.Append(PracticeService.Skipped) : GoalFeelings.All;
+}
+
+@if (Response.StatusCode == StatusCodes.Status404NotFound)
+{
+    <div class="quick-log practice-panel">
+        <h1 class="h4">Session no longer available</h1>
+        @if (HttpMethods.IsPost(Request.Method))
+        {
+            <p role="alert">Nothing was saved. Copy your draft before leaving this page.</p>
+            <p>@Html.ValueFor(m => m.Edit.DurationMinutes) min</p>
+            @foreach (var check in Model.Edit.CheckIns)
+            {
+                <p class="journal-note"><strong>@check.Feeling</strong> @check.Note</p>
+            }
+            <p class="journal-note">@Model.Edit.SessionNote</p>
+        }
+        <a class="practice-action" asp-page="/History">Back to Journal</a>
+    </div>
+    return;
+}
+
+<div class="quick-log">
+    <div class="practice-heading">
+        <h1>Edit session</h1>
+        <a class="practice-link" asp-page="/History">Cancel</a>
+    </div>
+    <form method="post" class="practice-panel edit-session">
+        <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+        <input type="hidden" asp-for="Edit.Revision" />
+        <h2>@Model.Edit.Day.ToString("dddd, d MMM yyyy")</h2>
+        @if (Model.Edit.LinkedWorkout)
+        {
+            <p class="form-text">Changes apply to your journal only. Your linked workout stays as recorded.</p>
+        }
+        <label class="form-label mt-3" asp-for="Edit.DurationMinutes">Minutes</label>
+        <input class="form-control" asp-for="Edit.DurationMinutes" type="number" inputmode="numeric" min="1" max="600" required />
+
+        @for (var i = 0; i < Model.Edit.CheckIns.Count; i++)
+        {
+            <input type="hidden" asp-for="Edit.CheckIns[i].GoalId" />
+            <fieldset class="mt-3 pt-3 border-top">
+                <legend class="float-none">@Model.Edit.CheckIns[i].GoalName</legend>
+                <div class="feeling-options @(!Model.Edit.CanSkip ? "rated-only" : null)">
+                    @foreach (var feeling in feelings)
+                    {
+                        var buttonId = $"feel_{i}_{feeling}";
+                        <input class="btn-check" asp-for="Edit.CheckIns[i].Feeling" id="@buttonId" type="radio" value="@feeling" required />
+                        <label for="@buttonId">@(feeling == PracticeService.Skipped ? "Didn't try it" : feeling)</label>
+                    }
+                </div>
+                <label class="form-label mt-3" asp-for="Edit.CheckIns[i].Note">Remember next time</label>
+                <textarea class="form-control" asp-for="Edit.CheckIns[i].Note" maxlength="200" rows="2"></textarea>
+            </fieldset>
+        }
+        @if (Model.Edit.CanSkip && string.IsNullOrEmpty(Html.ValueFor(m => m.Edit.SessionNote)))
+        {
+            <input type="hidden" asp-for="Edit.SessionNote" />
+        }
+        else
+        {
+            <label class="form-label mt-3" asp-for="Edit.SessionNote">Session note</label>
+            <textarea class="form-control" asp-for="Edit.SessionNote" maxlength="2000" rows="3"></textarea>
+        }
+        @if (Response.StatusCode == StatusCodes.Status409Conflict)
+        {
+            <a class="practice-action" asp-page="/EditSession" asp-route-id="@RouteData.Values["id"]">Reload session</a>
+        }
+        else
+        {
+            <button class="practice-action">Save changes</button>
+        }
+    </form>
+</div>

@@ -10,6 +10,7 @@ last reminder back on court. You don't need a watch, video, or an AI service.
 | Join or invite a player | [Player accounts](#player-accounts) |
 | Try the app without recording a match | [First practice](#first-practice) |
 | Plan my next visit and see my progress | [This week](#this-week) |
+| Fix minutes or a reminder without deleting a visit | [Edit a session](#edit-a-session) |
 | Add the website to my phone | [Home-screen setup](SETUP.md#installing-on-phone-pwa) |
 | Test the practice loop without PostgreSQL | [Quick check](SETUP.md#quick-check-without-a-database) |
 | Run the website in a browser | [Local setup](SETUP.md#local-setup) |
@@ -48,6 +49,20 @@ what to try, not which days you must play. For example, with two sessions and *S
 Every logged session counts once, including **Didn't try it** and **No goal today**. Only a
 check-in on the chosen focus advances its drill. Changing the target, backdating a log or deleting
 a session updates the plan. Progress resets on Sunday in your local time; the focus and reminder stay.
+
+## Edit a session
+
+Open **Journal → Edit session** (**Edit** in the desktop table). Correct the minutes, change
+how a recorded focus felt, or update a note. **Save changes** returns to the same journal;
+**Cancel** leaves it alone. Today and the weekly recap use the corrected entry, not a second visit.
+
+For a single focus without a separate session note, you can switch between **Didn't try it**
+and a rating. The reminder stays with that focus. With multiple goals or a separate session
+note, edit the ratings and notes individually instead. An edit never moves a visit to a
+different day or goal, changes your current focus, or rewrites a linked watch workout.
+
+If another tab saved first, copy your draft before selecting **Reload session**. If the other
+tab deleted the visit, you can still copy your unsaved notes before returning to Journal.
 
 ## Features
 
@@ -101,7 +116,7 @@ without waiting for another practice.
 ### 📋 Journal
 - All sessions with ratings, energy, focus results
 - Desktop table + mobile card views
-- Session deletion
+- [Session corrections](#edit-a-session) and deletion
 
 ### 🤖 AI Coach
 - Multi-turn chat with Ollama LLM (llama3.2) or rule-based fallback
@@ -193,8 +208,8 @@ adds per-field source metadata: NotReported (0), UserReported (1), Unverified (2
 `SessionType` already was nullable. Deploy this schema with the application (startup applies migrations).
 **Historical raw values are never rewritten.** The candidate predicate
 `ExternalWorkoutId IS NOT NULL AND EnergyLevel = 5 AND SessionType = 'Practice'` is not safe:
-there is no session-edit route, but the manual create route binds the session model and can
-create linked sessions with genuine values. Older unlinked quick logs are also indistinguishable
+the manual create route can create linked sessions with genuine values. The editor does not
+change energy, type or their provenance. Older unlinked quick logs are also indistinguishable
 from manual entries. Instead, the metadata migration marks **every historical energy 5** and
 **every historical type Practice** Unverified, independently and regardless of workout linkage.
 Other non-null energy and nonempty types are marked UserReported: the inspected phone, quick-log,

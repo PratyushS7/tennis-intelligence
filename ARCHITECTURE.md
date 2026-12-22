@@ -19,6 +19,7 @@ relative to the website repository.
 | Plan the next visit or review the week | [Today](Pages/_Today.cshtml) and [dashboard](Pages/Index.cshtml) | `PracticeService.PlanWeek` derives both views from the same player-local session calendar |
 | Record a practice | [Quick log](Pages/_QuickLog.cshtml) → `IndexModel.OnPostQuickLogAsync` | `PracticeService.LogAsync` saves the session and the attempted or skipped goal together |
 | Review or add past sessions | [Journal](Pages/History.cshtml.cs), [Detailed log](Pages/LogSession.cshtml.cs) | [Session](Models/Session.cs), [DevelopmentGoal and GoalCheckIn](Models/DevelopmentGoal.cs) |
+| Correct a visit | [Edit session](Pages/EditSession.cshtml.cs) | [SessionEditService](Services/SessionEditService.cs) checks the saved goal links and revision before changing the player's journal |
 | Ask about a goal | [Goal detail](Pages/GoalDetail.cshtml) → [Coach](Pages/Coach.cshtml.cs) | [CoachService](Services/CoachService.cs) builds context. The URL contains a goal ID, not private goal text. |
 | Sync the owner's device | [ConnectorEndpoints](Connectors/ConnectorEndpoints.cs) | [WearableImportService](Services/WearableImportService.cs) imports readings. [SessionLogService](Services/SessionLogService.cs) saves feedback separately. |
 
@@ -26,6 +27,8 @@ relative to the website repository.
 their permissions and the owner migration. [CoachingTrustTests](TennisIntelligence.Tests/CoachingTrustTests.cs)
 exercises the real forms, returning-player recap and unknown versus reported data. Both use the
 [loopback test host](TennisIntelligence.Tests/ConnectorTestHost.cs), not the configured website database.
+[EditSessionTests](TennisIntelligence.Tests/EditSessionTests.cs) covers stale forms, concurrent saves,
+historical feedback and linked workouts through that host.
 
 **Example:** A player selects *Second serve targets*, logs 30 minutes and leaves a note. `Session`
 records the time; `GoalCheckIn` links the player's feeling and note to that goal. Today reads the
@@ -91,7 +94,7 @@ Session
 ├── BreakdownAreas, BreakdownReasons — legacy comma-separated
 ├── FocusArea, FocusAchieved — legacy focus tracking
 ├── OpponentLevel, PlayStyle, MentalState, MatchResult — match context
-├── Notes, SkippedGoalId?
+├── Notes, SkippedGoalId?, EditRevision
 └── GoalCheckIns[] ──→ GoalCheckIn
 
 InteractionLog
@@ -132,6 +135,9 @@ ExternalBodyMeasurement
 - **Session → GoalCheckIns**: one-to-many, cascade delete
 - **GoalCheckIn**: unique constraint on (GoalId, SessionId) — one check-in per goal per session
 - **Session deletion** cascades to remove associated goal check-ins (intentional: deleting evidence of play removes that data point)
+- **Corrections** update only the existing session and its recorded goals. A single check-in can
+  switch to a skip only if `Session.Notes` is free to hold its reminder. Correcting an older
+  visit never changes `LastFocusedAt`, the recorded workout, energy or session type.
 - **Practice focus**: Today uses the most recently selected active goal, falling back to the newest active one.
   A rating and its reminder belong to `GoalCheckIn`. An explicit skip uses `Session.SkippedGoalId` and
   `Session.Notes` instead, so goal statistics count only attempts.
@@ -163,13 +169,14 @@ Pages (Razor Pages)
   ├── LogSession (Session + Goal check-in logging)
   ├── Goals (Goals Hub — create, complete, archive)
   ├── GoalDetail (Per-goal timeline and history)
-  ├── History (Journal)
+  ├── History, EditSession (Journal and corrections)
   ├── Insights (Session and training summaries under More)
   └── Coach (AI chat interface)
 
 Services
   ├── PlayerAccountService — enrollment, authentication and practice preferences
   ├── PracticeService — focus selection, weekly plan, reminders, session calendar and quick check-ins
+  ├── SessionEditService — correct or delete visits without overwriting a newer edit
   ├── CoachService — orchestrates AI coaching
   │   ├── BuildContextAsync() — builds SessionContext with goals + usage data
   │   ├── OllamaCoachProvider — LLM-based coaching (llama3.2)
@@ -218,6 +225,12 @@ owner. Its temporary backfill default is removed before new writes.
 Downgrade refuses to merge private journals or discard accounts, preferences or invitations.
 Old builds don't filter by player. [Stop every old instance](SETUP.md#production-is-manual),
 including local pairing servers, before the first production migration.
+
+[SessionEditRevision](Migrations/20261222104905_SessionEditRevision.cs) starts existing entries
+at revision zero. Edits and deletes lock the player's session before touching its check-ins.
+EF checks the revision on both paths. Each correction, even to a check-in alone, advances it
+in the same save as the `SessionEdited` event. A stale edit gets HTTP 409; a stale delete
+returns to Journal with a warning. Downgrade refuses to discard nonzero revisions.
 
 - EF Core migrations use `dotnet ef` matching the project's EF Core version.
 - `Database.Migrate()` runs on startup — auto-applies pending migrations

@@ -39,6 +39,7 @@ public static class InteractionActions
 
     // Manual (logged in page models)
     public const string SessionLogged = "SessionLogged";
+    public const string SessionEdited = "SessionEdited";
     public const string SessionDeleted = "SessionDeleted";
     public const string CoachAsked = "CoachAsked";
     public const string QuickPromptUsed = "QuickPromptUsed";

@@ -576,6 +576,10 @@ namespace TennisIntelligence.Migrations
                     b.Property<int>("DurationMinutes")
                         .HasColumnType("integer");
 
+                    b.Property<int>("EditRevision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
                     b.Property<int?>("ElbowPain")
                         .HasColumnType("integer");
 

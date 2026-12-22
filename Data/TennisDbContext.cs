@@ -35,15 +35,22 @@ public sealed class TennisDbContext : DbContext
     public DbSet<DiagnosticBatch> DiagnosticBatches => Set<DiagnosticBatch>();
 
     /// <summary>Serializes both goal forms for one player without locking other journals.</summary>
-    internal async Task<IDbContextTransaction?> BeginGoalCreationAsync(CancellationToken ct)
+    internal Task<IDbContextTransaction?> BeginGoalCreationAsync(CancellationToken ct) =>
+        BeginLockedAsync($"""SELECT 1 FROM "Players" WHERE "Id" = {PlayerId} FOR UPDATE""", ct);
+
+    /// <summary>Edits and cascading deletes lock the same player's visit before touching its check-ins.</summary>
+    internal Task<IDbContextTransaction?> BeginSessionChangeAsync(int id, CancellationToken ct) =>
+        BeginLockedAsync($"""SELECT 1 FROM "Sessions" WHERE "PlayerId" = {PlayerId} AND "Id" = {id} FOR UPDATE""", ct);
+
+    /// <summary>Transfers the transaction to the caller only after acquiring the row lock.</summary>
+    private async Task<IDbContextTransaction?> BeginLockedAsync(FormattableString query, CancellationToken ct)
     {
         if (!Database.IsRelational()) return null;
 
         var transaction = await Database.BeginTransactionAsync(ct);
         try
         {
-            await Database.ExecuteSqlInterpolatedAsync(
-                $"""SELECT 1 FROM "Players" WHERE "Id" = {PlayerId} FOR UPDATE""", ct);
+            await Database.ExecuteSqlInterpolatedAsync(query, ct);
             return transaction;
         }
         catch
@@ -108,6 +115,7 @@ public sealed class TennisDbContext : DbContext
         modelBuilder.Entity<Session>(entity =>
         {
             entity.HasKey(e => e.Id);
+            entity.Property(e => e.EditRevision).IsConcurrencyToken();
             entity.Property(e => e.Date).IsRequired();
             entity.Property(e => e.BreakdownAreas).HasMaxLength(500);
             entity.Property(e => e.BreakdownReasons).HasMaxLength(500);

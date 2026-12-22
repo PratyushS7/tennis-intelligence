@@ -16,6 +16,8 @@ public sealed class Session
     [BindNever]
     public int Id { get; set; }
 
+    internal int EditRevision { get; set; }
+
     [Required]
     public DateTime Date { get; set; } = DateTime.Today;
 
