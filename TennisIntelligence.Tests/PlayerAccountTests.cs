@@ -32,6 +32,8 @@ public sealed class PlayerAccountTests
         }
         using var denied = await browser.PostAsync("/?handler=QuickLog", new FormUrlEncodedContent([]));
         Assert.Equal(HttpStatusCode.Redirect, denied.StatusCode);
+        using var saveDenied = await browser.PostAsync(QuickLogPost, new FormUrlEncodedContent([]));
+        Assert.Equal(HttpStatusCode.Redirect, saveDenied.StatusCode);
         using var editDenied = await browser.PostAsync("/EditSession/1", new FormUrlEncodedContent([]));
         Assert.Equal(HttpStatusCode.Redirect, editDenied.StatusCode);
         await EnrollAsync(host, browser, "visitor");
@@ -115,9 +117,9 @@ public sealed class PlayerAccountTests
         await SetUpAsync(player, "Watch the ball");
         const string route = "/?handler=QuickLog";
         var fields = new Dictionary<string, string> { ["QuickDuration"] = "30", ["QuickNote"] = "Owner only" };
-        using var saved = await SubmitAsync(host.Client, route, route, fields);
+        using var saved = await SubmitAsync(host.Client, route, QuickLogPost, fields);
         fields["QuickNote"] = "Another player";
-        using var second = await SubmitAsync(player, route, route, fields);
+        using var second = await SubmitAsync(player, route, QuickLogPost, fields);
         Assert.Equal(HttpStatusCode.Redirect, second.StatusCode);
         var journal = await player.GetStringAsync("/History");
         Assert.Contains("Another player", journal);
@@ -181,6 +183,37 @@ public sealed class PlayerAccountTests
         Assert.Contains("1 of 3 sessions", next);
         Assert.DoesNotContain("Drop a ball", next);
         Assert.Contains("Leave room for the bounce", await player.GetStringAsync($"/GoalDetail/{goal}"));
+    }
+
+    /// <summary>Verifies a closed goal keeps its exercise when reopened from Journal after a profile change.</summary>
+    [Theory]
+    [InlineData("Complete")]
+    [InlineData("Archive")]
+    public async Task Journal_ClosedDrillKeepsThePlayersInstructions(string action)
+    {
+        await using var host = await StartWebAsync();
+        using var player = Browser(host);
+        await EnrollAsync(host, player, "trainee");
+        var profile = Profile("Beginner", "2", "Solo drills", "");
+        profile["DrillId"] = "suggested";
+        using var saved = await SubmitAsync(player, "/Profile", "/Profile", profile);
+        var goal = Regex.Match(await player.GetStringAsync("/"), "href=\"/GoalDetail/(\\d+)\"").Groups[1].Value;
+        Assert.NotEmpty(goal);
+        await LogAsync(player, goal, "Keep aiming for the middle");
+        var link = Regex.Match(await player.GetStringAsync("/History"), "href=\"(/GoalDetail/\\d+)\"").Groups[1].Value;
+        Assert.Equal($"/GoalDetail/{goal}", link);
+        const string instruction = "Aim for the middle of the service box";
+        Assert.Contains(instruction, await player.GetStringAsync(link));
+
+        using var closed = await SubmitAsync(player, "/Goals", $"/Goals?handler={action}&id={goal}", new());
+        Assert.Equal(HttpStatusCode.Redirect, closed.StatusCode);
+        Assert.Contains(instruction, await player.GetStringAsync(link));
+        using var updated = await SubmitAsync(player, "/Profile", "/Profile", Profile("Advanced", "3", "Match play", ""));
+        Assert.Contains(link, await player.GetStringAsync("/History"));
+        var historical = await player.GetStringAsync(link);
+        Assert.Contains(instruction, historical);
+        Assert.Contains("Keep aiming for the middle", historical);
+        Assert.DoesNotContain("Pick a wide target", historical);
     }
 
     /// <summary>Verifies a personal cue named after a drill does not acquire its instructions.</summary>
@@ -422,7 +455,7 @@ public sealed class PlayerAccountTests
             using var rejected = await SubmitAsync(player, "/History", post, new());
             Assert.Equal(HttpStatusCode.NotFound, rejected.StatusCode);
         }
-        using var quick = await SubmitAsync(player, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        using var quick = await SubmitAsync(player, "/?handler=QuickLog", QuickLogPost, new()
         {
             ["QuickGoalId"] = goal.Id.ToString(),
             ["QuickFeeling"] = "Clicked"
@@ -625,7 +658,7 @@ public sealed class PlayerAccountTests
     /// <summary>Saves a check-in and reminder through Quick log.</summary>
     private static async Task LogAsync(HttpClient browser, string goal, string note)
     {
-        using var result = await SubmitAsync(browser, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        using var result = await SubmitAsync(browser, "/?handler=QuickLog", QuickLogPost, new()
         {
             ["QuickGoalId"] = goal,
             ["QuickFeeling"] = "Okay",

@@ -133,12 +133,12 @@ public sealed class CoachingTrustTests
         await SaveManualAsync(host, new());
         var quickForm = await host.Client.GetStringAsync("/?handler=QuickLog");
         Assert.DoesNotMatch("name=\"QuickEnergyBefore\"[^>]*checked", quickForm);
-        await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        await PostFormAsync(host, "/?handler=QuickLog", ConnectorTestHost.QuickLogPost, new()
         {
             ["QuickDuration"] = "45",
             ["QuickRating"] = "4"
         });
-        await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        await PostFormAsync(host, "/?handler=QuickLog", ConnectorTestHost.QuickLogPost, new()
         {
             ["QuickDuration"] = "30",
             ["QuickRating"] = "4",
@@ -174,7 +174,7 @@ public sealed class CoachingTrustTests
         var quick = await host.Client.GetStringAsync("/?handler=QuickLog");
         Assert.Matches($"<option(?=[^>]*selected)(?=[^>]*value=\"{goal.Id}\")[^>]*>", quick);
 
-        await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        await PostFormAsync(host, "/?handler=QuickLog", ConnectorTestHost.QuickLogPost, new()
         {
             ["QuickGoalId"] = goal.Id.ToString(),
             ["QuickFeeling"] = "Clicked",
@@ -194,7 +194,7 @@ public sealed class CoachingTrustTests
         foreach (var route in new[] { "/", "/History", $"/GoalDetail/{goal.Id}" })
             Assert.Contains("Pick a target &lt;early&gt;", await host.Client.GetStringAsync(route));
 
-        var next = await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        var next = await PostFormAsync(host, "/?handler=QuickLog", ConnectorTestHost.QuickLogPost, new()
         {
             ["QuickGoalId"] = goal.Id.ToString(),
             ["QuickDuration"] = "30",
@@ -218,7 +218,7 @@ public sealed class CoachingTrustTests
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
         var goalId = (await db.DevelopmentGoals.SingleAsync()).Id.ToString();
-        await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        await PostFormAsync(host, "/?handler=QuickLog", ConnectorTestHost.QuickLogPost, new()
         {
             ["QuickGoalId"] = goalId,
             ["QuickDuration"] = "45",
@@ -235,7 +235,7 @@ public sealed class CoachingTrustTests
         Assert.Contains("datetime=\"2026-09-11\"", before);
         Assert.DoesNotContain("datetime=\"2026-09-14\"", before);
 
-        await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        await PostFormAsync(host, "/?handler=QuickLog", ConnectorTestHost.QuickLogPost, new()
         {
             ["QuickGoalId"] = goalId,
             ["QuickDuration"] = "30",
@@ -268,7 +268,7 @@ public sealed class CoachingTrustTests
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
         var goal = await db.DevelopmentGoals.SingleAsync();
-        var today = await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        var today = await PostFormAsync(host, "/?handler=QuickLog", ConnectorTestHost.QuickLogPost, new()
         {
             ["QuickGoalId"] = goal.Id.ToString(),
             ["QuickFeeling"] = "Skipped",
@@ -303,7 +303,7 @@ public sealed class CoachingTrustTests
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
         var goal = await db.DevelopmentGoals.SingleAsync();
-        var skipped = await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        var skipped = await PostFormAsync(host, "/?handler=QuickLog", ConnectorTestHost.QuickLogPost, new()
         {
             ["QuickGoalId"] = goal.Id.ToString(),
             ["QuickFeeling"] = "Skipped",
@@ -316,7 +316,7 @@ public sealed class CoachingTrustTests
         Assert.DoesNotContain("Repeat the ten serves to the middle", skipped);
         Assert.Contains("Bring a ball basket", skipped);
 
-        var recap = await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new() { ["QuickDuration"] = "30" });
+        var recap = await PostFormAsync(host, "/?handler=QuickLog", ConnectorTestHost.QuickLogPost, new() { ["QuickDuration"] = "30" });
         Assert.Contains("Target met", recap);
         Assert.Contains("No check-ins on this focus", recap);
         var unlinked = await db.Sessions.SingleAsync(s => s.DurationMinutes == 30);
@@ -362,7 +362,7 @@ public sealed class CoachingTrustTests
         var goal = new DevelopmentGoal { Name = "Recovery", Status = status, CreatedAt = ConnectorTestHost.Now.UtcDateTime };
         db.DevelopmentGoals.Add(goal);
         await db.SaveChangesAsync();
-        var response = await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        var response = await PostFormAsync(host, "/?handler=QuickLog", ConnectorTestHost.QuickLogPost, new()
         {
             ["QuickGoalId"] = goal.Id.ToString(),
             ["QuickFeeling"] = feeling,
@@ -396,7 +396,7 @@ public sealed class CoachingTrustTests
         }
         await db.SaveChangesAsync();
 
-        var home = await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new()
+        var home = await PostFormAsync(host, "/?handler=QuickLog", ConnectorTestHost.QuickLogPost, new()
         {
             ["QuickDuration"] = "45"
         });

@@ -8,6 +8,13 @@
         document.getElementById('noteLabel').textContent = goal.value ? 'Remember next time' : 'Session note';
     });
 
+    // A form may be open before midnight and retried after it. Only the first tap sets the day.
+    form.addEventListener('submit', () => {
+        const now = new Date();
+        const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
+        form.elements.QuickLogDay.value = local.toISOString().slice(0, 10);
+    }, { once: true });
+
     if (!window.fetch || !window.AbortController) return;
     const save = form.querySelector('button[type=submit]');
     const label = save.textContent;
@@ -41,6 +48,11 @@
             if (response.type === 'opaqueredirect' || [400, 401, 403].includes(response.status)) {
                 journal.hidden = false;
                 showDraft('Check your sign-in. Copy your note before opening Journal.', label);
+                return;
+            }
+            if ([404, 405].includes(response.status)) {
+                journal.hidden = false;
+                showDraft('This version cannot confirm the save. Keep this tab open or check Journal.', 'Retry save');
                 return;
             }
             if (response.headers.get('Content-Type')?.includes('application/json')) {

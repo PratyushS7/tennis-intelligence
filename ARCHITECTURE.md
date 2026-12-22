@@ -18,7 +18,7 @@ relative to the website repository.
 | Pick a focus and return to it | [Today](Pages/_Today.cshtml) → [Index handlers](Pages/Index.cshtml.cs) | [PracticeService](Services/PracticeService.cs) selects the active goal and looks up its reminder |
 | Plan the next visit or review the week | [Today](Pages/_Today.cshtml) and [dashboard](Pages/Index.cshtml) | `PracticeService.PlanWeek` derives both views from the same player-local session calendar |
 | Suggest a first drill | [Profile](Pages/Profile.cshtml), Today and goal pages | [PracticeDrills](Services/PracticeDrills.cs) orders the choices by practice style and adjusts the exercise to the playing level |
-| Record a practice | [Quick log](Pages/_QuickLog.cshtml) → `IndexModel.OnPostQuickLogAsync` | `PracticeService.LogAsync` saves the receipt, visit, focus and events together |
+| Record a practice | [Quick log](Pages/_QuickLog.cshtml) → `IndexModel.OnPostSaveQuickLogAsync` | `PracticeService.LogAsync` saves the receipt, visit, focus and events together |
 | Review or add past sessions | [Journal](Pages/History.cshtml.cs), [Detailed log](Pages/LogSession.cshtml.cs) | [Session](Models/Session.cs), [DevelopmentGoal and GoalCheckIn](Models/DevelopmentGoal.cs) |
 | Correct a visit | [Edit session](Pages/EditSession.cshtml.cs) | [SessionEditService](Services/SessionEditService.cs) checks the saved goal links and revision before changing the player's journal |
 | Ask about a goal | [Goal detail](Pages/GoalDetail.cshtml) → [Coach](Pages/Coach.cshtml.cs) | [CoachService](Services/CoachService.cs) builds context. The URL contains a goal ID, not private goal text. |
@@ -44,8 +44,9 @@ and variations. The rolling seven-day calendar and last reminder can span the Su
 
 **Drill suggestions:** onboarding previews the same choices the server resolves on submission.
 Only a matching name and original catalog description identify a built-in drill. The saved goal
-stays unchanged when the profile changes. Personal goals retain their own text and general
-follow-ups. With no profile, Today uses the original catalog order.
+stays unchanged when the profile changes. Closing an active drill saves its displayed goal
+instructions for Journal. Personal goals retain their own text and general follow-ups.
+With no profile, Today uses the original catalog order.
 
 ## Player boundary
 
@@ -246,9 +247,14 @@ retry gets the original acknowledgement, not a second check-in or debrief. Chang
 visits return 409. Deletion retains only the two IDs, not a copy of the note. Downgrade refuses
 to discard receipts. Existing and non-Quick-log visits have no receipt.
 
-The [browser](wwwroot/js/quick-log.js) keeps inputs in the open page until the response confirms
-that form ID. No private draft enters the service worker cache. Without JavaScript, the same
-antiforgery-protected form uses the normal redirect and the same server-side duplicate check.
+The [browser](wwwroot/js/quick-log.js) keeps the draft in the tab until the response confirms
+that form ID. The first tap fixes the local practice date. Without JavaScript the form uses
+the day it opened and a normal redirect. New writes accept today or yesterday; a previously
+saved receipt can still be confirmed later.
+
+`POST /practice/SaveQuickLog` uses a [dedicated route](Security/PlayerAuthentication.cs)
+so older binaries cannot mistake a retry for a new visit. The old POST only recovers the draft.
+Both paths require sign-in and antiforgery. No private draft enters the service worker cache.
 
 - EF Core migrations use `dotnet ef` matching the project's EF Core version.
 - `Database.Migrate()` runs on startup — auto-applies pending migrations

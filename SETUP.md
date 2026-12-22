@@ -181,5 +181,6 @@ deployment. The hosting provider sets `RENDER_GIT_COMMIT`; plain local runs repo
    `SessionEditRevision` refuses to downgrade a journal with corrected visits. Never reset
    those revisions: older forms could overwrite or delete newer work. `QuickLogReceipts` also
    refuses downgrade once a form has been saved, even if the visit has since been deleted.
+   Never redirect `/practice/SaveQuickLog` to an older save handler: it cannot identify retries.
    Never point a single-user build at a migrated database. For recovery, freeze writes, retain the
    failed database, restore the backup separately and reconcile later writes before switching.

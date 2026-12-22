@@ -17,12 +17,12 @@ internal sealed record QuickLogRequest(Guid Id, Session Session, int? GoalId, st
 {
     public string? Note { get; } = string.IsNullOrWhiteSpace(Note) ? null : Note.Trim();
 
-    /// <summary>A retry can cross midnight, so compare player input rather than server timestamps.</summary>
+    /// <summary>Compare the intended practice day, not the time the save reached the server.</summary>
     internal bool Matches(Session saved)
     {
         var check = saved.GoalCheckIns.SingleOrDefault();
         var feeling = saved.SkippedGoalId.HasValue ? PracticeService.Skipped : check?.HowItFelt;
-        return saved.EditRevision == 0 && saved.DurationMinutes == Session.DurationMinutes &&
+        return saved.EditRevision == 0 && saved.Date == Session.Date && saved.DurationMinutes == Session.DurationMinutes &&
             saved.SessionType == Session.SessionType && saved.SessionRating == Session.SessionRating &&
             saved.EnergyBefore == Session.EnergyBefore && saved.BreakdownAreas == Session.BreakdownAreas &&
             (saved.SkippedGoalId ?? check?.GoalId) == GoalId && feeling == Feeling && (check?.Note ?? saved.Notes) == Note;
@@ -186,7 +186,7 @@ public sealed class PracticeService(
 
     /// <summary>Saves one visit per form, even if the confirmation never reaches the player.</summary>
     internal async Task<QuickLogResult> LogAsync(
-        QuickLogRequest request, DateTimeOffset now, string traceId, CancellationToken ct)
+        QuickLogRequest request, DateTimeOffset now, DateOnly today, string traceId, CancellationToken ct)
     {
         var (id, session, goalId, feeling, note) = request;
         if (id == Guid.Empty)
@@ -202,6 +202,9 @@ public sealed class PracticeService(
 
         var receipt = await ReceiptAsync(id, ct);
         if (receipt is not null) return Replay(receipt, request, traceId);
+
+        if (today.DayNumber - DateOnly.FromDateTime(session.Date).DayNumber is < 0 or > 1)
+            return InvalidLog("Quick log can save today or yesterday. Copy your draft and use Detailed log for a different date.", traceId);
 
         session.CreatedAt = now.UtcDateTime;
         session.SessionTypeSource = session.SessionType is null

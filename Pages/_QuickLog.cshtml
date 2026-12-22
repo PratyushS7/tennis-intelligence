@@ -11,8 +11,9 @@
         <h1>How was your hit?</h1>
         <a asp-page="/Index" class="practice-link">Cancel</a>
     </div>
-    <form id="quickLog" method="post" asp-page-handler="QuickLog" data-today="@Url.Page("/Index")" class="practice-panel">
+    <form id="quickLog" method="post" asp-page-handler="SaveQuickLog" data-today="@Url.Page("/Index")" class="practice-panel">
         <input asp-for="QuickLogId" type="hidden" />
+        <input asp-for="QuickLogDay" type="hidden" asp-format="{0:yyyy-MM-dd}" />
         <div asp-validation-summary="All" class="text-danger" role="alert"></div>
         <div class="row g-3">
             <div class="col-6">

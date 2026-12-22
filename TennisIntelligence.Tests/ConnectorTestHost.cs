@@ -26,6 +26,7 @@ internal sealed class ConnectorTestHost : IAsyncDisposable
     private const string OwnerPassword = "synthetic-owner-for-loopback-only";
     internal static readonly DateTimeOffset Now = new(2026, 9, 11, 0, 0, 0, TimeSpan.Zero);
     internal const string PostgresEnvironmentVariable = "TENNIS_TEST_POSTGRES";
+    internal const string QuickLogPost = "/practice/SaveQuickLog";
     private readonly WebApplication _app;
 
     /// <summary>Owns the test host and its HTTP client.</summary>
@@ -76,16 +77,20 @@ internal sealed class ConnectorTestHost : IAsyncDisposable
         var token = Regex.Match(form, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"");
         Assert.True(token.Success, "The Razor form must issue an antiforgery token.");
         fields["__RequestVerificationToken"] = WebUtility.HtmlDecode(token.Groups[1].Value);
-        if (post == "/?handler=QuickLog") fields.TryAdd("QuickLogId", QuickLogId(form));
+        if (post == QuickLogPost) AddQuickLogFields(form, fields);
         return await client.PostAsync(post, new FormUrlEncodedContent(fields));
     }
 
-    /// <summary>Reads the form identity once so two requests can represent the same tap.</summary>
-    internal static string QuickLogId(string form)
+    /// <summary>Keep the original form identity and playing day when retrying.</summary>
+    internal static void AddQuickLogFields(string form, Dictionary<string, string> fields)
     {
+        Assert.Contains($"action=\"{QuickLogPost}\"", form);
         var id = Regex.Match(form, "name=\"QuickLogId\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
+        var day = Regex.Match(form, "name=\"QuickLogDay\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
         Assert.True(Guid.TryParse(id, out var value) && value != Guid.Empty);
-        return id;
+        Assert.True(DateOnly.TryParseExact(day, "yyyy-MM-dd", out _));
+        fields.TryAdd("QuickLogId", id);
+        fields.TryAdd("QuickLogDay", day);
     }
 
     /// <summary>Uses the revision from the rendered form, even when another browser has since saved.</summary>

@@ -37,7 +37,8 @@ keeps a note with the session only. Use **More → Detailed log** for a differen
 **Weak connection?** Leave Quick log open. If you see **Retry save**, reconnect and tap it.
 Even if the first save went through, the same form counts once. **Check Journal** before starting
 over. Open a fresh Quick log for a second visit, even on the same day. Unsaved drafts stay only
-in the open tab, not in offline storage.
+in the open tab, not in offline storage. A retry after midnight keeps the day you first tapped
+Save. Use **Detailed log** if an unsaved practice is more than a day old.
 
 These are your impressions, not technique scores. This website does not analyse video.
 
@@ -87,6 +88,7 @@ tab deleted the visit, you can still copy your unsaved notes before returning to
   challenge, coached practice with feeds, and match play with a between-point reset. Level changes
   the challenge. For instance, beginners aim for the middle of the box; advanced players call
   wide or down the T. A profile change adapts the exercise, not your chosen goal or past check-ins.
+  Completing or archiving a goal keeps its instructions available from Journal.
 - **Return:** use your username and passphrase, not the invitation code. Edit your preferences or
   sign out under **My profile**. Editing your profile does not replace your goals.
 - **Privacy:** journals, goals, check-ins, insights and coaching history are separate. The existing

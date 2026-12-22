@@ -85,11 +85,20 @@ public sealed class GoalsModel : PageModel
         return RedirectToPage();
     }
 
+    /// <summary>Freeze the exercise shown in Journal before closing the goal.</summary>
+    private async Task<DevelopmentGoal?> GoalToCloseAsync(int id, CancellationToken ct)
+    {
+        if (id <= 0) return null;
+        var goal = await _db.DevelopmentGoals.SingleOrDefaultAsync(g => g.Id == id, ct);
+        if (goal is { Status: GoalStatuses.Active })
+            goal.Description = (await _accounts.PreferencesAsync(ct)).Drills.InstructionsFor(goal);
+        return goal;
+    }
+
     /// <summary>Completes a goal only in the signed-in player's list.</summary>
     public async Task<IActionResult> OnPostCompleteAsync(int id, CancellationToken ct)
     {
-        if (id <= 0) return NotFound();
-        var goal = await _db.DevelopmentGoals.SingleOrDefaultAsync(g => g.Id == id, ct);
+        var goal = await GoalToCloseAsync(id, ct);
         if (goal is null) return NotFound();
         if (goal.Status == GoalStatuses.Active)
         {
@@ -105,8 +114,7 @@ public sealed class GoalsModel : PageModel
     /// <summary>Archives a goal only in the signed-in player's list.</summary>
     public async Task<IActionResult> OnPostArchiveAsync(int id, CancellationToken ct)
     {
-        if (id <= 0) return NotFound();
-        var goal = await _db.DevelopmentGoals.SingleOrDefaultAsync(g => g.Id == id, ct);
+        var goal = await GoalToCloseAsync(id, ct);
         if (goal is null) return NotFound();
         goal.Status = GoalStatuses.Archived;
         goal.CompletedAt ??= DateTime.UtcNow;

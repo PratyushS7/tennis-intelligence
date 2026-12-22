@@ -22,7 +22,7 @@ public sealed class EditSessionTests
     public async Task InvalidAndStaleEdits_KeepTheDraftAndOriginalVisit()
     {
         await using var host = await StartWebAsync();
-        using var logged = await SubmitAsync(host.Client, "/?handler=QuickLog", "/?handler=QuickLog",
+        using var logged = await SubmitAsync(host.Client, "/?handler=QuickLog", QuickLogPost,
             new() { ["QuickDuration"] = "30", ["QuickNote"] = "Before" });
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
@@ -193,7 +193,7 @@ public sealed class EditSessionTests
     public async Task DeletedSession_OffersOnlyTheUnsavedDraft()
     {
         await using var host = await StartWebAsync();
-        using var logged = await SubmitAsync(host.Client, "/?handler=QuickLog", "/?handler=QuickLog",
+        using var logged = await SubmitAsync(host.Client, "/?handler=QuickLog", QuickLogPost,
             new() { ["QuickDuration"] = "30", ["QuickNote"] = "Saved text" });
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
@@ -263,7 +263,7 @@ public sealed class EditSessionTests
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
         var goal = (await db.DevelopmentGoals.SingleAsync()).Id.ToString();
-        using var logged = await SubmitAsync(host.Client, "/?handler=QuickLog", "/?handler=QuickLog",
+        using var logged = await SubmitAsync(host.Client, "/?handler=QuickLog", QuickLogPost,
             new() { ["QuickGoalId"] = goal, ["QuickFeeling"] = "Skipped", ["QuickDuration"] = "30" });
         var url = $"/EditSession/{(await db.Sessions.AsNoTracking().SingleAsync()).Id}";
         var form = await host.Client.GetStringAsync(url);
@@ -307,7 +307,7 @@ public sealed class EditSessionTests
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TennisDbContext>();
         var goal = (await db.DevelopmentGoals.SingleAsync()).Id.ToString();
-        using var logged = await SubmitAsync(host.Client, "/?handler=QuickLog", "/?handler=QuickLog",
+        using var logged = await SubmitAsync(host.Client, "/?handler=QuickLog", QuickLogPost,
             new() { ["QuickGoalId"] = goal, ["QuickFeeling"] = "Okay", ["QuickDuration"] = "30" });
         var id = (await db.Sessions.SingleAsync()).Id;
         var url = $"/EditSession/{id}";

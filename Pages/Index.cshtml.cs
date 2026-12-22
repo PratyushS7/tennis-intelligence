@@ -70,6 +70,8 @@ public sealed class IndexModel : PageModel
     [BindProperty]
     public Guid QuickLogId { get; set; }
     [BindProperty]
+    public DateOnly QuickLogDay { get; set; }
+    [BindProperty]
     public int? QuickGoalId { get; set; }
     [BindProperty]
     public string? QuickFeeling { get; set; }
@@ -274,18 +276,27 @@ public sealed class IndexModel : PageModel
     {
         IsQuickLog = true;
         QuickLogId = Guid.NewGuid();
+        QuickLogDay = DateOnly.FromDateTime(UserTimeZone.LocalDate(Request, _clock.GetUtcNow()));
         ActiveGoals = await _practice.ActiveGoals.AsNoTracking().ToListAsync(ct);
         QuickGoalId = Focus?.Id;
     }
 
-    /// <summary>Preserves the player's input when a session cannot be saved.</summary>
-    public async Task<IActionResult> OnPostQuickLogAsync(CancellationToken ct)
+    /// <summary>Keep older open forms readable without attempting an untracked save.</summary>
+    public Task<IActionResult> OnPostQuickLogAsync(CancellationToken ct)
+    {
+        Response.StatusCode = StatusCodes.Status409Conflict;
+        ModelState.AddModelError(string.Empty, "This form is out of date. Copy your draft and check Journal before reopening Quick log.");
+        return QuickLogErrorAsync(ct);
+    }
+
+    /// <summary>A distinct action keeps older deployments from accepting a retry as a new visit.</summary>
+    public async Task<IActionResult> OnPostSaveQuickLogAsync(CancellationToken ct)
     {
         var now = _clock.GetUtcNow();
-        var wantsJson = Request.Headers.Accept == "application/json";
+        var today = DateOnly.FromDateTime(UserTimeZone.LocalDate(Request, now));
         var session = new Session
         {
-            Date = DateTime.SpecifyKind(UserTimeZone.LocalDate(Request, now), DateTimeKind.Utc),
+            Date = QuickLogDay.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
             DurationMinutes = QuickDuration,
             SessionType = QuickSessionType,
             EnergyBefore = QuickEnergyBefore,
@@ -300,7 +311,7 @@ public sealed class IndexModel : PageModel
         if (ModelState.IsValid)
         {
             var entry = new QuickLogRequest(QuickLogId, session, QuickGoalId, QuickFeeling, QuickNote);
-            var result = await _practice.LogAsync(entry, now, HttpContext.TraceIdentifier, ct);
+            var result = await _practice.LogAsync(entry, now, today, HttpContext.TraceIdentifier, ct);
             switch (result.Outcome)
             {
                 case QuickLogOutcome.Created:
@@ -319,21 +330,23 @@ public sealed class IndexModel : PageModel
                     break;
             }
         }
-        if (!ModelState.IsValid)
-        {
-            if (wantsJson)
-            {
-                if (Response.StatusCode != StatusCodes.Status409Conflict)
-                    Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
-                var errors = ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage);
-                return new JsonResult(new { errors });
-            }
-            IsQuickLog = true;
-            ActiveGoals = await _practice.ActiveGoals.AsNoTracking().ToListAsync(ct);
-            return Page();
-        }
+        if (!ModelState.IsValid) return await QuickLogErrorAsync(ct);
+        return Request.Headers.Accept == "application/json" ? new JsonResult(new { saved = QuickLogId }) : RedirectToPage();
+    }
 
-        return wantsJson ? new JsonResult(new { saved = QuickLogId }) : RedirectToPage();
+    /// <summary>Keep the draft in the current tab or re-render it for a native form submission.</summary>
+    private async Task<IActionResult> QuickLogErrorAsync(CancellationToken ct)
+    {
+        if (Request.Headers.Accept == "application/json")
+        {
+            if (Response.StatusCode != StatusCodes.Status409Conflict)
+                Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
+            var errors = ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage);
+            return new JsonResult(new { errors });
+        }
+        IsQuickLog = true;
+        ActiveGoals = await _practice.ActiveGoals.AsNoTracking().ToListAsync(ct);
+        return Page();
     }
 
     private static string GetGoalTrend(List<GoalCheckIn> last5)
