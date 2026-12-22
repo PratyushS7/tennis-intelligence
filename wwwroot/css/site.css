@@ -456,6 +456,8 @@ html {
 .account { overflow-wrap: anywhere; }
 .account .validation-summary-valid, .edit-session .validation-summary-valid { display: none; }
 .account .form-text { color: var(--muted); }
+.starter-preview { padding: 12px 14px; background: var(--soft); border-radius: 12px; font-size: 14px; }
+.starter-preview strong { display: block; margin-bottom: 4px; color: var(--court); }
 .weekly-options { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .practice-panel .form-label { font-size: 14px; font-weight: 650; }
 .practice-panel :is(.form-control, .form-select) { min-height: 48px; font-size: 16px; border-radius: 12px; }

@@ -17,6 +17,7 @@ relative to the website repository.
 | Invite, join, sign in or edit a profile | [Invite](Pages/Invite.cshtml.cs), [Join](Pages/Join.cshtml.cs), [Login](Pages/Login.cshtml.cs), [Profile](Pages/Profile.cshtml.cs) | [PlayerAccountService](Services/PlayerAccountService.cs) and [PlayerAuthentication](Security/PlayerAuthentication.cs) |
 | Pick a focus and return to it | [Today](Pages/_Today.cshtml) → [Index handlers](Pages/Index.cshtml.cs) | [PracticeService](Services/PracticeService.cs) selects the active goal and looks up its reminder |
 | Plan the next visit or review the week | [Today](Pages/_Today.cshtml) and [dashboard](Pages/Index.cshtml) | `PracticeService.PlanWeek` derives both views from the same player-local session calendar |
+| Suggest a first drill | [Profile](Pages/Profile.cshtml), Today and goal pages | [PracticeDrills](Services/PracticeDrills.cs) orders the choices by practice style and adjusts the exercise to the playing level |
 | Record a practice | [Quick log](Pages/_QuickLog.cshtml) → `IndexModel.OnPostQuickLogAsync` | `PracticeService.LogAsync` saves the receipt, visit, focus and events together |
 | Review or add past sessions | [Journal](Pages/History.cshtml.cs), [Detailed log](Pages/LogSession.cshtml.cs) | [Session](Models/Session.cs), [DevelopmentGoal and GoalCheckIn](Models/DevelopmentGoal.cs) |
 | Correct a visit | [Edit session](Pages/EditSession.cshtml.cs) | [SessionEditService](Services/SessionEditService.cs) checks the saved goal links and revision before changing the player's journal |
@@ -37,12 +38,14 @@ records the time; `GoalCheckIn` links the player's feeling and note to that goal
 most recent non-empty note for the selected goal, even when a later attempt has no note. Switching
 goals changes which reminder appears; it does not move or delete the original.
 
-**Weekly plan:** `PlanWeek` counts sessions and minutes from local Sunday through today. It
-counts check-ins separately by active goal ID. The first visit uses the goal description;
-later check-ins alternate a repeat and a variation. Only a matching starter name and saved
-instructions get drill-specific prompts. Personal cues use general prompts. There are no
-scheduled rows, writes on behalf of the player or new migrations. The rolling seven-day
-calendar and last reminder can span the Sunday reset.
+**Weekly plan:** `PlanWeek` counts sessions and minutes from local Sunday through today.
+Each active goal's check-ins advance its exercise from the first drill to alternating repeats
+and variations. The rolling seven-day calendar and last reminder can span the Sunday reset.
+
+**Drill suggestions:** onboarding previews the same choices the server resolves on submission.
+Only a matching name and original catalog description identify a built-in drill. The saved goal
+stays unchanged when the profile changes. Personal goals retain their own text and general
+follow-ups. With no profile, Today uses the original catalog order.
 
 ## Player boundary
 

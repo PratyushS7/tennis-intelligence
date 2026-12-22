@@ -14,8 +14,14 @@ namespace TennisIntelligence.Services;
 /// <summary>Editable practice preferences; the actual focus stays in the goal list.</summary>
 public sealed class PlayerPreferences
 {
-    internal static readonly string[] Levels = ["Beginner", "Intermediate", "Advanced"];
-    internal static readonly string[] Styles = ["Solo drills", "Partner rallies", "Coached practice", "Match play"];
+    internal const string Beginner = "Beginner";
+    internal const string Advanced = "Advanced";
+    internal const string Solo = "Solo drills";
+    internal const string Partner = "Partner rallies";
+    internal const string Coached = "Coached practice";
+    internal const string Match = "Match play";
+    internal static readonly string[] Levels = [Beginner, "Intermediate", Advanced];
+    internal static readonly string[] Styles = [Solo, Partner, Coached, Match];
 
     [Required(ErrorMessage = "Choose your playing level.")]
     public string? Level { get; set; }
@@ -26,6 +32,8 @@ public sealed class PlayerPreferences
 
     [Required(ErrorMessage = "Choose how you prefer to practise.")]
     public string? PracticeStyle { get; set; }
+
+    internal PracticeDrills Drills => new(Level, PracticeStyle);
 }
 
 /// <summary>Handles private enrollment and sign-in without sharing the original owner's password.</summary>
@@ -144,7 +152,10 @@ public sealed class PlayerAccountService(
         player.SessionsPerWeek = preferences.SessionsPerWeek;
 
         if (onboarding && !await practice.ActiveGoals.AnyAsync(ct))
+        {
+            if (drillId == PracticeDrills.Suggested) drillId = preferences.Drills.Starter.Id;
             return await practice.ChooseAsync(null, drillId, cue, now, ct);
+        }
 
         await db.SaveChangesAsync(ct);
         return ValidationResult.Success;

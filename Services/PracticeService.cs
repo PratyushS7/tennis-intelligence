@@ -6,10 +6,6 @@ using TennisIntelligence.Models;
 
 namespace TennisIntelligence.Services;
 
-/// <summary>A suggested drill becomes a goal only when the player chooses it.</summary>
-internal sealed record PracticeDrill(
-    string Id, string Name, string Category, string Instructions, string Repeat, string Variation);
-
 /// <summary>A player's check-in on the date it was played, not the date it was entered.</summary>
 internal sealed record PracticeCheckIn(DateOnly Day, GoalCheckIn Entry);
 
@@ -54,22 +50,6 @@ public sealed class PracticeService(
 {
     internal const string Skipped = "Skipped";
 
-    internal static readonly IReadOnlyList<PracticeDrill> Drills =
-    [
-        new("rally", "Five in a row", GoalCategories.Fundamentals,
-            "Rally crosscourt with a partner. Keep five of your forehands in play in a row, then start another round.",
-            "Repeat the crosscourt rally. Count how many times you reach five forehands in a row.",
-            "Start a point with a crosscourt rally. Keep the first five forehands in play before changing direction."),
-        new("serve", "Second serve targets", GoalCategories.Technique,
-            "Pick a wide target inside the service box. Hit five second serves from each side and count how many reach your target.",
-            "Repeat the ten second serves with the same wide target. Count hits on each side separately.",
-            "Alternate sides for ten second serves. Call your target before each toss and count how many you hit."),
-        new("reset", "Reset between points", GoalCategories.Mental,
-            "After each point, take one calm breath and choose a target for the next point. Try it for one game.",
-            "Repeat the breath and target routine for one game. Notice when you remember it without a prompt.",
-            "Play a tie-break. After each point, pause for one breath and name your next target.")
-    ];
-
     /// <summary>Only active goals can be selected or checked in.</summary>
     internal IQueryable<DevelopmentGoal> ActiveGoals => db.DevelopmentGoals
         .Where(g => g.Status == GoalStatuses.Active)
@@ -111,7 +91,7 @@ public sealed class PracticeService(
 
     /// <summary>Every visit counts toward the target. Only a check-in advances the current drill.</summary>
     internal static PracticeWeek PlanWeek(
-        IEnumerable<Session> calendar, DateOnly today, int? target, DevelopmentGoal? focus)
+        IEnumerable<Session> calendar, DateOnly today, int? target, DevelopmentGoal? focus, PracticeDrills drills)
     {
         var start = today.AddDays(-(int)today.DayOfWeek);
         var sessions = 0;
@@ -129,20 +109,23 @@ public sealed class PracticeService(
         }
 
         var remaining = (target ?? 0) - sessions;
+        var drill = focus is null ? null : drills.ForGoal(focus);
         return new PracticeWeek(start, target, sessions, minutes, attempts,
-            focus is not null && remaining > 0 ? DrillFor(focus, attempts) : null,
-            focus is not null && remaining > 1 ? DrillFor(focus, attempts + 1) : null);
+            focus is not null && remaining > 0 ? DrillFor(focus, drill, attempts) : null,
+            focus is not null && remaining > 1 ? DrillFor(focus, drill, attempts + 1) : null);
     }
 
     /// <summary>Alternate repetition and variation without mistaking a same-named personal cue for a drill.</summary>
-    private static string DrillFor(DevelopmentGoal focus, int attempts)
+    private static string DrillFor(DevelopmentGoal focus, PracticeDrill? drill, int attempts)
     {
         if (attempts == 0)
+        {
+            if (drill is not null) return drill.Instructions;
             return string.IsNullOrWhiteSpace(focus.Description)
                 ? "Try this cue for one short part of your session. Note one thing to remember next time."
                 : focus.Description;
+        }
 
-        var drill = Drills.FirstOrDefault(d => d.Name == focus.Name && d.Instructions == focus.Description);
         return attempts % 2 == 1
             ? drill?.Repeat ?? "Repeat the same exercise with this cue. Note what felt different this time."
             : drill?.Variation ?? "Try this cue in a different part of your session. Note when it was easiest to use.";
@@ -163,7 +146,7 @@ public sealed class PracticeService(
         }
         else
         {
-            var drill = Drills.SingleOrDefault(d => d.Id == drillId);
+            var drill = PracticeDrills.Catalog.SingleOrDefault(d => d.Id == drillId);
             var name = (goalId, drillId, cue) switch
             {
                 (null, not null, null) => drill?.Name,

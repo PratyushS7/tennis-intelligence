@@ -44,7 +44,8 @@ These are your impressions, not technique scores. This website does not analyse 
 ## This week
 
 Set **Sessions per week** in **My profile** and choose a focus on **Today**. The plan suggests
-what to try, not which days you must play. For example, with two sessions and *Second serve targets*:
+what to try, not which days you must play. For example, with two sessions and *Second serve targets*
+at intermediate level:
 
 1. Try five wide second serves from each side. Expand **After your next check-in** to preview the next drill.
 2. Save a check-in with **Quick log**. At **1 of 2 sessions**, repeat the set using your last note.
@@ -79,9 +80,13 @@ tab deleted the visit, you can still copy your unsaved notes before returning to
   Never share the owner password.
 - **Join:** on the sign-in page select **I have an invitation**. Enter the code, a username
   (3–32 characters) and a passphrase (15–128 characters). Confirm it and select **Create account**.
-- **Set up:** choose your level, sessions per week, practice style and one drill or personal goal.
-  Select **Start practising** to see it on Today. If you left after creating the account, sign
-  back in to finish setup; you don't need another invitation.
+- **Set up:** choose your level, sessions per week and practice style. Tap **Use this drill** to
+  accept the suggestion, pick another drill or write a personal goal. Select **Start practising**
+  to see it on Today. Sign back in to finish an interrupted setup without another invitation.
+- **Suggestions:** solo practice starts with serve targets, partner rallies with a crosscourt
+  challenge, coached practice with feeds, and match play with a between-point reset. Level changes
+  the challenge. For instance, beginners aim for the middle of the box; advanced players call
+  wide or down the T. A profile change adapts the exercise, not your chosen goal or past check-ins.
 - **Return:** use your username and passphrase, not the invitation code. Edit your preferences or
   sign out under **My profile**. Editing your profile does not replace your goals.
 - **Privacy:** journals, goals, check-ins, insights and coaching history are separate. The existing

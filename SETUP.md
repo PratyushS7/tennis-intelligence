@@ -52,12 +52,14 @@ The owner password is required even in Development, including for the local pair
    **Today** should show a starter drill, not someone else's history.
 2. Select **More → My profile → Invite a player → Create invitation**. In a separate private browser
    window, open the same site, select **I have an invitation**, and finish [player setup](README.md#player-accounts).
+   Try **Beginner**, **2**, **Solo drills**. Choose **Use this drill** and **Start practising**.
+   Today should show *Second serve targets* with a target in the middle of the box.
 3. Follow [First practice](README.md#first-practice) with a sample reminder. Reload the player's
    **Today** page and confirm the note appears. The owner's **Journal** should not show it.
 4. With a target of two, fill in a second Quick log. In browser developer tools set the network
    offline, tap **Save today's session**, reconnect and tap **Retry save** without reloading.
-   Check [This week](README.md#this-week) for
-   **2 of 2** and the recap. **Edit target** to three to see the next drill without losing either log.
+   Check [This week](README.md#this-week) for **2 of 2** and the recap. **Edit target** to three
+   to see the next drill without losing either log.
 5. In **Journal**, [edit the first session](README.md#edit-a-session). Add 15 minutes and change
    its reminder. The week should gain 15 minutes but still show two sessions. If the other
    visit has a newer note for the same focus, that note still appears on Today.

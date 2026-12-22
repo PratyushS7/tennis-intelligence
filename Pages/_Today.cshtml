@@ -1,11 +1,10 @@
 @model TennisIntelligence.Pages.IndexModel
 @using TennisIntelligence.Models
-@using TennisIntelligence.Services
 @{
     var focus = Model.Focus;
     var plan = Model.Week;
-    var starter = PracticeService.Drills[0];
-    var availableDrills = PracticeService.Drills.Where(d => !Model.ActiveGoals.Any(g =>
+    var starter = Model.Drills.Starter;
+    var availableDrills = Model.Drills.Options.Where(d => !Model.ActiveGoals.Any(g =>
         string.Equals(g.Name, d.Name, StringComparison.OrdinalIgnoreCase))).ToList();
     var sessions = Model.LastSevenDays.Sum(day => day.Sessions);
     var minutes = Model.LastSevenDays.Sum(day => day.Minutes);

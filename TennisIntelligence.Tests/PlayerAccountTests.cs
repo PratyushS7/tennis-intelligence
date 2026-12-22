@@ -126,6 +126,78 @@ public sealed class PlayerAccountTests
         Assert.DoesNotContain("Another player", await host.Client.GetStringAsync("/History"));
     }
 
+    /// <summary>Verifies the suggested first exercise fits the player on Today and both goal pages.</summary>
+    [Theory]
+    [InlineData("Beginner", "Solo drills", "Second serve targets", "Aim for the middle of the service box")]
+    [InlineData("Advanced", "Solo drills", "Second serve targets", "Call wide or down the T")]
+    [InlineData("Intermediate", "Partner rallies", "Five in a row", "Rally crosscourt with a partner")]
+    [InlineData("Beginner", "Coached practice", "Five in a row", "Ask your coach to feed five forehands")]
+    [InlineData("Advanced", "Match play", "Reset between points", "Start a practice game at 30-all")]
+    public async Task Onboarding_SuggestedDrillMatchesLevelAndStyle(string level, string style, string name, string exercise)
+    {
+        await using var host = await StartWebAsync();
+        using var player = Browser(host);
+        await EnrollAsync(host, player, "trainee");
+        var profile = Profile(level, "3", style, "");
+        profile["DrillId"] = "suggested";
+        using var saved = await SubmitAsync(player, "/Profile", "/Profile", profile);
+        Assert.Equal("/", saved.Headers.Location?.OriginalString);
+
+        var today = await player.GetStringAsync("/");
+        var card = Regex.Match(today, "<section class=\"practice-card\".*?</section>", RegexOptions.Singleline).Value;
+        Assert.Contains($"id=\"focusName\">{name}", card);
+        Assert.Contains(exercise, card);
+        var link = Regex.Match(card, "href=\"(/GoalDetail/\\d+)\"").Groups[1].Value;
+        Assert.NotEmpty(link);
+        Assert.Contains(exercise, await player.GetStringAsync(link));
+        Assert.Contains(exercise, await player.GetStringAsync("/Goals"));
+        Assert.Contains("Your first hit goes here", await player.GetStringAsync("/History"));
+    }
+
+    /// <summary>Verifies changing practice style updates the drill without replacing a chosen focus or its notes.</summary>
+    [Fact]
+    public async Task Profile_AdaptsTheNextDrillAndPreservesTheOriginalGoal()
+    {
+        await using var host = await StartWebAsync();
+        using var player = Browser(host);
+        await EnrollAsync(host, player, "rallier");
+        var solo = Profile("Beginner", "3", "Solo drills", "");
+        solo["DrillId"] = "rally";
+        using var initial = await SubmitAsync(player, "/Profile", "/Profile", solo);
+        var first = await player.GetStringAsync("/");
+        Assert.Contains("id=\"focusName\">Five in a row", first);
+        Assert.Contains("Drop a ball", first);
+        Assert.DoesNotContain("with a partner", first);
+        var goal = Regex.Match(first, "href=\"/GoalDetail/(\\d+)\"").Groups[1].Value;
+        Assert.NotEmpty(goal);
+        await LogAsync(player, goal, "Leave room for the bounce");
+
+        using var updated = await SubmitAsync(player, "/Profile", "/Profile", Profile("Advanced", "3", "Partner rallies", ""));
+        var next = await player.GetStringAsync("/");
+        Assert.Contains($"href=\"/GoalDetail/{goal}\"", next);
+        Assert.Contains("beyond the service line", next);
+        Assert.Contains("Count successful sets", next);
+        Assert.Contains("Leave room for the bounce", next);
+        Assert.Contains("1 of 3 sessions", next);
+        Assert.DoesNotContain("Drop a ball", next);
+        Assert.Contains("Leave room for the bounce", await player.GetStringAsync($"/GoalDetail/{goal}"));
+    }
+
+    /// <summary>Verifies a personal cue named after a drill does not acquire its instructions.</summary>
+    [Fact]
+    public async Task Onboarding_PersonalCueWithDrillNameStaysPersonal()
+    {
+        await using var host = await StartWebAsync();
+        using var player = Browser(host);
+        await EnrollAsync(host, player, "solo");
+        var goal = await SetUpAsync(player, "Five in a row");
+        await LogAsync(player, goal, "My own cue");
+        var today = await player.GetStringAsync("/");
+        Assert.Contains("Repeat the same exercise with this cue", today);
+        Assert.DoesNotContain("Drop a ball", today);
+        Assert.DoesNotContain("Drop a ball", await player.GetStringAsync($"/GoalDetail/{goal}"));
+    }
+
     /// <summary>Verifies the next drill, recap and Sunday reset through an invited player's journal.</summary>
     [Fact]
     public async Task Today_WeeklyPlanFollowsThePlayersServeCheckIns()
@@ -225,6 +297,8 @@ public sealed class PlayerAccountTests
         var today = await browser.GetStringAsync("/");
         Assert.Contains("Weekly goal: 4 sessions", today);
         Assert.Contains("Log without a goal", today);
+        Assert.Contains("id=\"focusName\">Reset between points", today);
+        Assert.Contains("Start a practice game at 30-all", today);
         Assert.DoesNotContain("Finish this goal", today);
     }
 

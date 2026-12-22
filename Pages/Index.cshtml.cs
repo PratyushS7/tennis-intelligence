@@ -35,6 +35,7 @@ public sealed class IndexModel : PageModel
     internal PracticeReminder? Reminder { get; private set; }
     internal IReadOnlyList<PracticeCheckIn> RecentAttempts { get; private set; } = [];
     internal PracticeWeek Week { get; private set; } = null!;
+    internal PracticeDrills Drills { get; private set; } = null!;
     public List<PracticeDay> LastSevenDays { get; private set; } = [];
 
     public Session? RecentSession { get; set; }
@@ -109,7 +110,8 @@ public sealed class IndexModel : PageModel
         }
 
         TotalSessions = sessions.Count;
-        Week = PracticeService.PlanWeek(sessions, DateOnly.FromDateTime(today), Preferences.SessionsPerWeek, Focus);
+        Drills = Preferences.Drills;
+        Week = PracticeService.PlanWeek(sessions, DateOnly.FromDateTime(today), Preferences.SessionsPerWeek, Focus, Drills);
         var rollingStart = today.AddDays(-6);
         var days = played.Where(s => s.Date.Date >= rollingStart).ToLookup(s => s.Date.Date);
         LastSevenDays = Enumerable.Range(-6, 7).Select(offset => today.AddDays(offset))

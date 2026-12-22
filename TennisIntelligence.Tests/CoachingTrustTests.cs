@@ -312,7 +312,8 @@ public sealed class CoachingTrustTests
         });
         Assert.Contains("1 of 2 sessions", skipped);
         Assert.Contains("Hit five second serves from each side", skipped);
-        Assert.DoesNotContain("Repeat the ten second serves", skipped);
+        Assert.Contains("Aim for the middle of the service box", skipped);
+        Assert.DoesNotContain("Repeat the ten serves to the middle", skipped);
         Assert.Contains("Bring a ball basket", skipped);
 
         var recap = await PostFormAsync(host, "/?handler=QuickLog", "/?handler=QuickLog", new() { ["QuickDuration"] = "30" });
