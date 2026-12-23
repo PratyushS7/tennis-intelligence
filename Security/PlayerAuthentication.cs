@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ApplicationModels;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.RateLimiting;
 using TennisIntelligence.Filters;
@@ -29,6 +30,12 @@ public static class PlayerAuthentication
         services.Configure<PasswordHasherOptions>(options => options.IterationCount = 210_000);
         services.AddRazorPages(options =>
         {
+            // A prior deployment must reject this path before reaching its untracked save handler.
+            options.Conventions.AddPageRouteModelConvention("/Index", page => page.Selectors.Add(new SelectorModel
+            {
+                AttributeRouteModel = new AttributeRouteModel { Template = "practice/{handler:regex(^SaveQuickLog$)}", Order = -1 },
+                EndpointMetadata = { new HttpMethodMetadata([HttpMethods.Post]) }
+            }));
             options.Conventions.ConfigureFilter(new ServiceFilterAttribute(typeof(InteractionLoggingFilter)));
             options.Conventions.AuthorizeFolder("/");
             options.Conventions.AllowAnonymousToPage("/Error");

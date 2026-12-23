@@ -241,7 +241,7 @@ public sealed class SessionLogEndpointTests
     [PostgresFact]
     public async Task Save_ConcurrentRequests_ReturnOneSuccessAndOneConflict()
     {
-        await using var host = await ConnectorTestHost.StartAsync(interceptor: new ConcurrentSaves());
+        await using var host = await ConnectorTestHost.StartAsync(interceptor: new ConnectorTestHost.ConcurrentSessionSaves());
         await host.SeedAsync(ConnectorTestHost.Workout(1));
         var responses = await Task.WhenAll(
             host.Client.PostAsJsonAsync(SaveRoute, new SessionLogRequest(1, 3, [], null)),
@@ -318,25 +318,6 @@ public sealed class SessionLogEndpointTests
             if (eventData.Context!.ChangeTracker.Entries<Session>().Any(e => e.State == EntityState.Added))
                 throw new DbUpdateException("Synthetic storage failure.");
             return ValueTask.FromResult(result);
-        }
-    }
-
-    /// <summary>Holds both writes until their duplicate prechecks have completed.</summary>
-    private sealed class ConcurrentSaves : SaveChangesInterceptor
-    {
-        private readonly TaskCompletionSource _bothSaving = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private int _count;
-
-        /// <summary>Exercises the real unique constraint rather than serializing the requests in the test.</summary>
-        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-        {
-            if (eventData.Context!.ChangeTracker.Entries<Session>().Any(e => e.State == EntityState.Added))
-            {
-                if (Interlocked.Increment(ref _count) == 2) _bothSaving.TrySetResult();
-                await _bothSaving.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
-            }
-            return result;
         }
     }
 }

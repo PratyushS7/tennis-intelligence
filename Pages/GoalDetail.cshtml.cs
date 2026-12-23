@@ -11,19 +11,24 @@ public sealed class GoalDetailModel : PageModel
 {
     private readonly TennisDbContext _db;
     private readonly InteractionService _interaction;
+    private readonly PlayerAccountService _accounts;
 
-    public GoalDetailModel(TennisDbContext db, InteractionService interaction)
+    /// <summary>Uses the same practice preferences as Today.</summary>
+    public GoalDetailModel(TennisDbContext db, InteractionService interaction, PlayerAccountService accounts)
     {
         _db = db;
         _interaction = interaction;
+        _accounts = accounts;
     }
 
     public DevelopmentGoal Goal { get; set; } = null!;
+    public string? Instructions { get; private set; }
     public List<CheckInRow> CheckInHistory { get; set; } = [];
     public int StruggledCount { get; set; }
     public int OkayCount { get; set; }
     public int ClickedCount { get; set; }
 
+    /// <summary>Shows the player's instructions without changing the saved goal.</summary>
     public async Task<IActionResult> OnGetAsync(int id, CancellationToken ct)
     {
         var goal = await _db.DevelopmentGoals
@@ -35,6 +40,7 @@ public sealed class GoalDetailModel : PageModel
             return RedirectToPage("/Goals");
 
         Goal = goal;
+        Instructions = (await _accounts.PreferencesAsync(ct)).Drills.InstructionsFor(goal);
 
         var checkIns = goal.CheckIns.OrderByDescending(c => c.Session.Date).ToList();
         StruggledCount = checkIns.Count(c => c.HowItFelt == GoalFeelings.Struggled);

@@ -48,21 +48,55 @@
         </select>
         @if (Model.FirstVisit && !Player.IsOwner && Model.CurrentFocus is null)
         {
+            var starters = from level in PlayerPreferences.Levels
+                           from style in PlayerPreferences.Styles
+                           let starter = new PracticeDrills(level, style).Starter
+                           select new { level, style, starter.Name, starter.Instructions };
             <label asp-for="DrillId" class="form-label mt-3">What would you like to work on?</label>
             <select asp-for="DrillId" class="form-select">
                 <option value="">Choose a drill or write a goal below</option>
-                @foreach (var drill in PracticeService.Drills)
+                <option id="suggestedDrill" value="@PracticeDrills.Suggested">Choose a drill for my level and style</option>
+                @foreach (var drill in PracticeDrills.Catalog)
                 {
                     <option value="@drill.Id">@drill.Name</option>
                 }
             </select>
+            <div id="starterPreview" class="starter-preview mt-2" aria-live="polite" hidden>
+                <strong></strong>
+                <p class="mb-0"></p>
+                <button type="button" class="practice-link">Use this drill</button>
+            </div>
             <label asp-for="Cue" class="form-label mt-3">Or set your own goal</label>
             <input asp-for="Cue" class="form-control" maxlength="100" placeholder="e.g. Return more serves crosscourt" />
             <script>
+                const starters = @Json.Serialize(starters);
+                const level = document.getElementById('Preferences_Level');
+                const style = document.getElementById('Preferences_PracticeStyle');
                 const drill = document.getElementById('DrillId');
                 const cue = document.getElementById('Cue');
-                drill.addEventListener('change', () => cue.disabled = !!drill.value);
-                cue.disabled = !!drill.value;
+                const suggested = document.getElementById('suggestedDrill');
+                const suggestionLabel = suggested.textContent;
+                const preview = document.getElementById('starterPreview');
+                const useDrill = preview.querySelector('button');
+                function updatePreview() {
+                    const pick = starters.find(s => s.level === level.value && s.style === style.value);
+                    cue.disabled = !!drill.value;
+                    const selected = drill.value === suggested.value;
+                    preview.hidden = !pick || (!selected && (!!drill.value || !!cue.value.trim()));
+                    suggested.textContent = pick ? 'Suggested: ' + pick.name : suggestionLabel;
+                    if (!pick) return;
+                    preview.querySelector('strong').textContent = (selected ? 'Your drill: ' : 'Suggested: ') + pick.name;
+                    preview.querySelector('p').textContent = pick.instructions;
+                    useDrill.hidden = selected;
+                }
+                useDrill.addEventListener('click', () => {
+                    drill.value = suggested.value;
+                    updatePreview();
+                    drill.focus();
+                });
+                for (const input of [level, style, drill]) input.addEventListener('change', updatePreview);
+                cue.addEventListener('input', updatePreview);
+                updatePreview();
             </script>
         }
         else

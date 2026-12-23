@@ -22,6 +22,7 @@ public sealed class TennisDbContext : DbContext
 
     internal DbSet<PlayerAccount> Players => Set<PlayerAccount>();
     internal DbSet<PlayerInvitation> Invitations => Set<PlayerInvitation>();
+    internal DbSet<QuickLogReceipt> QuickLogReceipts => Set<QuickLogReceipt>();
 
     public DbSet<Session> Sessions => Set<Session>();
     public DbSet<InteractionLog> InteractionLogs => Set<InteractionLog>();
@@ -35,15 +36,22 @@ public sealed class TennisDbContext : DbContext
     public DbSet<DiagnosticBatch> DiagnosticBatches => Set<DiagnosticBatch>();
 
     /// <summary>Serializes both goal forms for one player without locking other journals.</summary>
-    internal async Task<IDbContextTransaction?> BeginGoalCreationAsync(CancellationToken ct)
+    internal Task<IDbContextTransaction?> BeginGoalCreationAsync(CancellationToken ct) =>
+        BeginLockedAsync($"""SELECT 1 FROM "Players" WHERE "Id" = {PlayerId} FOR UPDATE""", ct);
+
+    /// <summary>Edits and cascading deletes lock the same player's visit before touching its check-ins.</summary>
+    internal Task<IDbContextTransaction?> BeginSessionChangeAsync(int id, CancellationToken ct) =>
+        BeginLockedAsync($"""SELECT 1 FROM "Sessions" WHERE "PlayerId" = {PlayerId} AND "Id" = {id} FOR UPDATE""", ct);
+
+    /// <summary>Transfers the transaction to the caller only after acquiring the row lock.</summary>
+    private async Task<IDbContextTransaction?> BeginLockedAsync(FormattableString query, CancellationToken ct)
     {
         if (!Database.IsRelational()) return null;
 
         var transaction = await Database.BeginTransactionAsync(ct);
         try
         {
-            await Database.ExecuteSqlInterpolatedAsync(
-                $"""SELECT 1 FROM "Players" WHERE "Id" = {PlayerId} FOR UPDATE""", ct);
+            await Database.ExecuteSqlInterpolatedAsync(query, ct);
             return transaction;
         }
         catch
@@ -95,6 +103,7 @@ public sealed class TennisDbContext : DbContext
         });
         modelBuilder.Entity<PlayerInvitation>();
         ScopeToPlayer<Session>(modelBuilder);
+        ScopeToPlayer<QuickLogReceipt>(modelBuilder);
         ScopeToPlayer<DevelopmentGoal>(modelBuilder);
         ScopeToPlayer<GoalCheckIn>(modelBuilder);
         ScopeToPlayer<CoachChatEntry>(modelBuilder);
@@ -105,9 +114,19 @@ public sealed class TennisDbContext : DbContext
         modelBuilder.Entity<ExternalBodyMeasurement>().HasQueryFilter(_ => IsOwner);
         modelBuilder.Entity<DiagnosticBatch>().HasQueryFilter(_ => IsOwner);
 
+        modelBuilder.Entity<QuickLogReceipt>(entity =>
+        {
+            entity.HasKey(PlayerKey, nameof(QuickLogReceipt.Id));
+            entity.HasOne(r => r.Session).WithOne()
+                .HasForeignKey<Session>(PlayerKey, nameof(Session.QuickLogId))
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
         modelBuilder.Entity<Session>(entity =>
         {
             entity.HasKey(e => e.Id);
+            entity.Property(e => e.EditRevision).IsConcurrencyToken();
+            entity.Property(e => e.QuickLogId);
             entity.Property(e => e.Date).IsRequired();
             entity.Property(e => e.BreakdownAreas).HasMaxLength(500);
             entity.Property(e => e.BreakdownReasons).HasMaxLength(500);

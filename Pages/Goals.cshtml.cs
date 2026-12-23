@@ -12,12 +12,15 @@ public sealed class GoalsModel : PageModel
     private readonly TennisDbContext _db;
     private readonly InteractionService _interaction;
     private readonly CoachService _coach;
+    private readonly PlayerAccountService _accounts;
 
-    public GoalsModel(TennisDbContext db, InteractionService interaction, CoachService coach)
+    /// <summary>Uses the same practice preferences as Today.</summary>
+    public GoalsModel(TennisDbContext db, InteractionService interaction, CoachService coach, PlayerAccountService accounts)
     {
         _db = db;
         _interaction = interaction;
         _coach = coach;
+        _accounts = accounts;
     }
 
     public List<GoalViewModel> ActiveGoals { get; set; } = [];
@@ -32,17 +35,19 @@ public sealed class GoalsModel : PageModel
     [BindProperty]
     public string? NewGoalDescription { get; set; }
 
-    public async Task OnGetAsync()
+    /// <summary>Loads the signed-in player's goals and check-ins.</summary>
+    public async Task OnGetAsync(CancellationToken ct)
     {
-        await LoadGoalsAsync();
+        await LoadGoalsAsync(ct);
     }
 
+    /// <summary>Adds a personal goal without replacing a suggested drill.</summary>
     public async Task<IActionResult> OnPostCreateAsync(CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(NewGoalName))
         {
             TempData["Error"] = "Goal name is required.";
-            await LoadGoalsAsync();
+            await LoadGoalsAsync(ct);
             return Page();
         }
 
@@ -52,13 +57,13 @@ public sealed class GoalsModel : PageModel
         if (activeNames.Contains(NewGoalName.Trim(), StringComparer.OrdinalIgnoreCase))
         {
             TempData["Error"] = "You already have an active goal with that name.";
-            await LoadGoalsAsync();
+            await LoadGoalsAsync(ct);
             return Page();
         }
         if (activeNames.Count >= DevelopmentGoal.MaxActive)
         {
             TempData["Error"] = $"You can have at most {DevelopmentGoal.MaxActive} active goals. Complete or archive one first.";
-            await LoadGoalsAsync();
+            await LoadGoalsAsync(ct);
             return Page();
         }
 
@@ -80,11 +85,20 @@ public sealed class GoalsModel : PageModel
         return RedirectToPage();
     }
 
+    /// <summary>Freeze the exercise shown in Journal before closing the goal.</summary>
+    private async Task<DevelopmentGoal?> GoalToCloseAsync(int id, CancellationToken ct)
+    {
+        if (id <= 0) return null;
+        var goal = await _db.DevelopmentGoals.SingleOrDefaultAsync(g => g.Id == id, ct);
+        if (goal is { Status: GoalStatuses.Active })
+            goal.Description = (await _accounts.PreferencesAsync(ct)).Drills.InstructionsFor(goal);
+        return goal;
+    }
+
     /// <summary>Completes a goal only in the signed-in player's list.</summary>
     public async Task<IActionResult> OnPostCompleteAsync(int id, CancellationToken ct)
     {
-        if (id <= 0) return NotFound();
-        var goal = await _db.DevelopmentGoals.SingleOrDefaultAsync(g => g.Id == id, ct);
+        var goal = await GoalToCloseAsync(id, ct);
         if (goal is null) return NotFound();
         if (goal.Status == GoalStatuses.Active)
         {
@@ -100,8 +114,7 @@ public sealed class GoalsModel : PageModel
     /// <summary>Archives a goal only in the signed-in player's list.</summary>
     public async Task<IActionResult> OnPostArchiveAsync(int id, CancellationToken ct)
     {
-        if (id <= 0) return NotFound();
-        var goal = await _db.DevelopmentGoals.SingleOrDefaultAsync(g => g.Id == id, ct);
+        var goal = await GoalToCloseAsync(id, ct);
         if (goal is null) return NotFound();
         goal.Status = GoalStatuses.Archived;
         goal.CompletedAt ??= DateTime.UtcNow;
@@ -160,26 +173,29 @@ public sealed class GoalsModel : PageModel
         }
     }
 
-    private async Task LoadGoalsAsync()
+    /// <summary>Adapts only active built-in drills to the current profile.</summary>
+    private async Task LoadGoalsAsync(CancellationToken ct)
     {
         var goals = await _db.DevelopmentGoals
             .Include(g => g.CheckIns)
             .OrderBy(g => g.Status == GoalStatuses.Active ? 0 : 1)
             .ThenByDescending(g => g.CreatedAt)
-            .ToListAsync();
+            .ToListAsync(ct);
 
+        var drills = (await _accounts.PreferencesAsync(ct)).Drills;
         ActiveGoals = goals
             .Where(g => g.Status == GoalStatuses.Active)
-            .Select(ToViewModel)
+            .Select(g => ToViewModel(g, drills))
             .ToList();
 
         CompletedGoals = goals
             .Where(g => g.Status is GoalStatuses.Completed or GoalStatuses.Archived)
-            .Select(ToViewModel)
+            .Select(g => ToViewModel(g, drills))
             .ToList();
     }
 
-    private static GoalViewModel ToViewModel(DevelopmentGoal g)
+    /// <summary>Combines the current exercise with the original check-in history.</summary>
+    private static GoalViewModel ToViewModel(DevelopmentGoal g, PracticeDrills drills)
     {
         var checkIns = g.CheckIns.OrderByDescending(c => c.Id).ToList();
         var last5 = checkIns.Take(5).Select(c => c.HowItFelt).Reverse().ToList();
@@ -189,7 +205,7 @@ public sealed class GoalsModel : PageModel
             Id = g.Id,
             Name = g.Name,
             Category = g.Category,
-            Description = g.Description,
+            Description = drills.InstructionsFor(g),
             Status = g.Status,
             CreatedAt = g.CreatedAt,
             CompletedAt = g.CompletedAt,

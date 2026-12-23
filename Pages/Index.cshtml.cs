@@ -35,6 +35,7 @@ public sealed class IndexModel : PageModel
     internal PracticeReminder? Reminder { get; private set; }
     internal IReadOnlyList<PracticeCheckIn> RecentAttempts { get; private set; } = [];
     internal PracticeWeek Week { get; private set; } = null!;
+    internal PracticeDrills Drills { get; private set; } = null!;
     public List<PracticeDay> LastSevenDays { get; private set; } = [];
 
     public Session? RecentSession { get; set; }
@@ -66,6 +67,10 @@ public sealed class IndexModel : PageModel
     [BindProperty, StringLength(100, ErrorMessage = "Keep your focus to 100 characters or fewer.")]
     public string? Cue { get; set; }
 
+    [BindProperty]
+    public Guid QuickLogId { get; set; }
+    [BindProperty]
+    public DateOnly QuickLogDay { get; set; }
     [BindProperty]
     public int? QuickGoalId { get; set; }
     [BindProperty]
@@ -107,7 +112,8 @@ public sealed class IndexModel : PageModel
         }
 
         TotalSessions = sessions.Count;
-        Week = PracticeService.PlanWeek(sessions, DateOnly.FromDateTime(today), Preferences.SessionsPerWeek, Focus);
+        Drills = Preferences.Drills;
+        Week = PracticeService.PlanWeek(sessions, DateOnly.FromDateTime(today), Preferences.SessionsPerWeek, Focus, Drills);
         var rollingStart = today.AddDays(-6);
         var days = played.Where(s => s.Date.Date >= rollingStart).ToLookup(s => s.Date.Date);
         LastSevenDays = Enumerable.Range(-6, 7).Select(offset => today.AddDays(offset))
@@ -269,17 +275,28 @@ public sealed class IndexModel : PageModel
     public async Task OnGetQuickLogAsync(CancellationToken ct)
     {
         IsQuickLog = true;
+        QuickLogId = Guid.NewGuid();
+        QuickLogDay = DateOnly.FromDateTime(UserTimeZone.LocalDate(Request, _clock.GetUtcNow()));
         ActiveGoals = await _practice.ActiveGoals.AsNoTracking().ToListAsync(ct);
         QuickGoalId = Focus?.Id;
     }
 
-    /// <summary>Preserves the player's input when a session cannot be saved.</summary>
-    public async Task<IActionResult> OnPostQuickLogAsync(CancellationToken ct)
+    /// <summary>Keep older open forms readable without attempting an untracked save.</summary>
+    public Task<IActionResult> OnPostQuickLogAsync(CancellationToken ct)
+    {
+        Response.StatusCode = StatusCodes.Status409Conflict;
+        ModelState.AddModelError(string.Empty, "This form is out of date. Copy your draft and check Journal before reopening Quick log.");
+        return QuickLogErrorAsync(ct);
+    }
+
+    /// <summary>A distinct action keeps older deployments from accepting a retry as a new visit.</summary>
+    public async Task<IActionResult> OnPostSaveQuickLogAsync(CancellationToken ct)
     {
         var now = _clock.GetUtcNow();
+        var today = DateOnly.FromDateTime(UserTimeZone.LocalDate(Request, now));
         var session = new Session
         {
-            Date = DateTime.SpecifyKind(UserTimeZone.LocalDate(Request, now), DateTimeKind.Utc),
+            Date = QuickLogDay.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
             DurationMinutes = QuickDuration,
             SessionType = QuickSessionType,
             EnergyBefore = QuickEnergyBefore,
@@ -293,19 +310,43 @@ public sealed class IndexModel : PageModel
 
         if (ModelState.IsValid)
         {
-            var error = await _practice.LogAsync(session, QuickGoalId, QuickFeeling, QuickNote, now, ct);
-            if (error is not null) ModelState.AddModelError(string.Empty, error.ErrorMessage!);
+            var entry = new QuickLogRequest(QuickLogId, session, QuickGoalId, QuickFeeling, QuickNote);
+            var result = await _practice.LogAsync(entry, now, today, HttpContext.TraceIdentifier, ct);
+            switch (result.Outcome)
+            {
+                case QuickLogOutcome.Created:
+                    TempData["Success"] = "Session saved in your journal.";
+                    TempData["ShowDebrief"] = true;
+                    break;
+                case QuickLogOutcome.Replayed:
+                    TempData["Success"] = "Already saved in your journal. No second session was added.";
+                    break;
+                case QuickLogOutcome.Conflict:
+                    Response.StatusCode = StatusCodes.Status409Conflict;
+                    ModelState.AddModelError(string.Empty, result.Message!);
+                    break;
+                case QuickLogOutcome.Invalid:
+                    ModelState.AddModelError(string.Empty, result.Message!);
+                    break;
+            }
         }
-        if (!ModelState.IsValid)
-        {
-            IsQuickLog = true;
-            ActiveGoals = await _practice.ActiveGoals.AsNoTracking().ToListAsync(ct);
-            return Page();
-        }
+        if (!ModelState.IsValid) return await QuickLogErrorAsync(ct);
+        return Request.Headers.Accept == "application/json" ? new JsonResult(new { saved = QuickLogId }) : RedirectToPage();
+    }
 
-        TempData["Success"] = "Session saved in your journal.";
-        TempData["ShowDebrief"] = true;
-        return RedirectToPage();
+    /// <summary>Keep the draft in the current tab or re-render it for a native form submission.</summary>
+    private async Task<IActionResult> QuickLogErrorAsync(CancellationToken ct)
+    {
+        if (Request.Headers.Accept == "application/json")
+        {
+            if (Response.StatusCode != StatusCodes.Status409Conflict)
+                Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
+            var errors = ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage);
+            return new JsonResult(new { errors });
+        }
+        IsQuickLog = true;
+        ActiveGoals = await _practice.ActiveGoals.AsNoTracking().ToListAsync(ct);
+        return Page();
     }
 
     private static string GetGoalTrend(List<GoalCheckIn> last5)

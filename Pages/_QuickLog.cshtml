@@ -3,6 +3,7 @@
 @using TennisIntelligence.Services
 @{
     var hasGoal = Model.ActiveGoals.Any(g => g.Id == Model.QuickGoalId);
+    var alreadySubmitted = Context.Response.StatusCode == StatusCodes.Status409Conflict;
 }
 
 <div class="quick-log">
@@ -10,7 +11,9 @@
         <h1>How was your hit?</h1>
         <a asp-page="/Index" class="practice-link">Cancel</a>
     </div>
-    <form method="post" asp-page-handler="QuickLog" class="practice-panel">
+    <form id="quickLog" method="post" asp-page-handler="SaveQuickLog" data-today="@Url.Page("/Index")" class="practice-panel">
+        <input asp-for="QuickLogId" type="hidden" />
+        <input asp-for="QuickLogDay" type="hidden" asp-format="{0:yyyy-MM-dd}" />
         <div asp-validation-summary="All" class="text-danger" role="alert"></div>
         <div class="row g-3">
             <div class="col-6">
@@ -92,16 +95,10 @@
                 </div>
             </fieldset>
         </details>
-        <button class="practice-action">Save today's session</button>
+        <div id="quickStatus" class="form-text" role="status"></div>
+        <button type="submit" class="practice-action" disabled="@alreadySubmitted">Save today's session</button>
+        <a id="checkJournal" class="practice-link" asp-page="/History" hidden="@(!alreadySubmitted)">Check Journal</a>
     </form>
     <a asp-page="/LogSession" class="practice-link d-flex mt-2">Detailed log or a different date &rarr;</a>
 </div>
-<script>
-    const goal = document.getElementById('QuickGoalId');
-    goal?.addEventListener('change', () => {
-        const feelings = document.getElementById('goalFeeling');
-        feelings.disabled = feelings.hidden = !goal.value;
-        feelings.querySelectorAll('input').forEach(input => input.checked = false);
-        document.getElementById('noteLabel').textContent = goal.value ? 'Remember next time' : 'Session note';
-    });
-</script>
+<script src="~/js/quick-log.js" asp-append-version="true"></script>

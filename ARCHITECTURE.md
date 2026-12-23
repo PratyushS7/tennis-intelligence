@@ -17,8 +17,10 @@ relative to the website repository.
 | Invite, join, sign in or edit a profile | [Invite](Pages/Invite.cshtml.cs), [Join](Pages/Join.cshtml.cs), [Login](Pages/Login.cshtml.cs), [Profile](Pages/Profile.cshtml.cs) | [PlayerAccountService](Services/PlayerAccountService.cs) and [PlayerAuthentication](Security/PlayerAuthentication.cs) |
 | Pick a focus and return to it | [Today](Pages/_Today.cshtml) → [Index handlers](Pages/Index.cshtml.cs) | [PracticeService](Services/PracticeService.cs) selects the active goal and looks up its reminder |
 | Plan the next visit or review the week | [Today](Pages/_Today.cshtml) and [dashboard](Pages/Index.cshtml) | `PracticeService.PlanWeek` derives both views from the same player-local session calendar |
-| Record a practice | [Quick log](Pages/_QuickLog.cshtml) → `IndexModel.OnPostQuickLogAsync` | `PracticeService.LogAsync` saves the session and the attempted or skipped goal together |
+| Suggest a first drill | [Profile](Pages/Profile.cshtml), Today and goal pages | [PracticeDrills](Services/PracticeDrills.cs) orders the choices by practice style and adjusts the exercise to the playing level |
+| Record a practice | [Quick log](Pages/_QuickLog.cshtml) → `IndexModel.OnPostSaveQuickLogAsync` | `PracticeService.LogAsync` saves the receipt, visit, focus and events together |
 | Review or add past sessions | [Journal](Pages/History.cshtml.cs), [Detailed log](Pages/LogSession.cshtml.cs) | [Session](Models/Session.cs), [DevelopmentGoal and GoalCheckIn](Models/DevelopmentGoal.cs) |
+| Correct a visit | [Edit session](Pages/EditSession.cshtml.cs) | [SessionEditService](Services/SessionEditService.cs) checks the saved goal links and revision before changing the player's journal |
 | Ask about a goal | [Goal detail](Pages/GoalDetail.cshtml) → [Coach](Pages/Coach.cshtml.cs) | [CoachService](Services/CoachService.cs) builds context. The URL contains a goal ID, not private goal text. |
 | Sync the owner's device | [ConnectorEndpoints](Connectors/ConnectorEndpoints.cs) | [WearableImportService](Services/WearableImportService.cs) imports readings. [SessionLogService](Services/SessionLogService.cs) saves feedback separately. |
 
@@ -26,18 +28,25 @@ relative to the website repository.
 their permissions and the owner migration. [CoachingTrustTests](TennisIntelligence.Tests/CoachingTrustTests.cs)
 exercises the real forms, returning-player recap and unknown versus reported data. Both use the
 [loopback test host](TennisIntelligence.Tests/ConnectorTestHost.cs), not the configured website database.
+[EditSessionTests](TennisIntelligence.Tests/EditSessionTests.cs) covers stale forms, concurrent saves,
+historical feedback and linked workouts through that host.
+[QuickLogTests](TennisIntelligence.Tests/QuickLogTests.cs) covers simultaneous submissions,
+lost confirmations, changed drafts and retries after deletion.
 
 **Example:** A player selects *Second serve targets*, logs 30 minutes and leaves a note. `Session`
 records the time; `GoalCheckIn` links the player's feeling and note to that goal. Today reads the
 most recent non-empty note for the selected goal, even when a later attempt has no note. Switching
 goals changes which reminder appears; it does not move or delete the original.
 
-**Weekly plan:** `PlanWeek` counts sessions and minutes from local Sunday through today. It
-counts check-ins separately by active goal ID. The first visit uses the goal description;
-later check-ins alternate a repeat and a variation. Only a matching starter name and saved
-instructions get drill-specific prompts. Personal cues use general prompts. There are no
-scheduled rows, writes on behalf of the player or new migrations. The rolling seven-day
-calendar and last reminder can span the Sunday reset.
+**Weekly plan:** `PlanWeek` counts sessions and minutes from local Sunday through today.
+Each active goal's check-ins advance its exercise from the first drill to alternating repeats
+and variations. The rolling seven-day calendar and last reminder can span the Sunday reset.
+
+**Drill suggestions:** onboarding previews the same choices the server resolves on submission.
+Only a matching name and original catalog description identify a built-in drill. The saved goal
+stays unchanged when the profile changes. Closing an active drill saves its displayed goal
+instructions for Journal. Personal goals retain their own text and general follow-ups.
+With no profile, Today uses the original catalog order.
 
 ## Player boundary
 
@@ -59,7 +68,7 @@ is not a connector key. Keep private pages and API responses out of the [service
 
 ### Core Entities
 
-`PlayerId` is an EF Core shadow property on sessions, goals, check-ins, coach messages and
+`PlayerId` is an EF Core shadow property on sessions, Quick log receipts, goals, check-ins, coach messages and
 interaction logs. It is not a form field. [Accounts and invitations](Models/PlayerAccount.cs)
 are separate: a pending invite has no access to a journal.
 
@@ -70,6 +79,9 @@ PlayerAccount
 
 PlayerInvitation
 └── Digest, ExpiresAt
+
+QuickLogReceipt
+└── PlayerId + Id (per form) → zero or one Session
 
 DevelopmentGoal
 ├── Id, Name, Category, Description
@@ -91,7 +103,7 @@ Session
 ├── BreakdownAreas, BreakdownReasons — legacy comma-separated
 ├── FocusArea, FocusAchieved — legacy focus tracking
 ├── OpponentLevel, PlayStyle, MentalState, MatchResult — match context
-├── Notes, SkippedGoalId?
+├── Notes, SkippedGoalId?, EditRevision, QuickLogId?
 └── GoalCheckIns[] ──→ GoalCheckIn
 
 InteractionLog
@@ -132,6 +144,9 @@ ExternalBodyMeasurement
 - **Session → GoalCheckIns**: one-to-many, cascade delete
 - **GoalCheckIn**: unique constraint on (GoalId, SessionId) — one check-in per goal per session
 - **Session deletion** cascades to remove associated goal check-ins (intentional: deleting evidence of play removes that data point)
+- **Corrections** update only the existing session and its recorded goals. A single check-in can
+  switch to a skip only if `Session.Notes` is free to hold its reminder. Correcting an older
+  visit never changes `LastFocusedAt`, the recorded workout, energy or session type.
 - **Practice focus**: Today uses the most recently selected active goal, falling back to the newest active one.
   A rating and its reminder belong to `GoalCheckIn`. An explicit skip uses `Session.SkippedGoalId` and
   `Session.Notes` instead, so goal statistics count only attempts.
@@ -163,13 +178,14 @@ Pages (Razor Pages)
   ├── LogSession (Session + Goal check-in logging)
   ├── Goals (Goals Hub — create, complete, archive)
   ├── GoalDetail (Per-goal timeline and history)
-  ├── History (Journal)
+  ├── History, EditSession (Journal and corrections)
   ├── Insights (Session and training summaries under More)
   └── Coach (AI chat interface)
 
 Services
   ├── PlayerAccountService — enrollment, authentication and practice preferences
   ├── PracticeService — focus selection, weekly plan, reminders, session calendar and quick check-ins
+  ├── SessionEditService — correct or delete visits without overwriting a newer edit
   ├── CoachService — orchestrates AI coaching
   │   ├── BuildContextAsync() — builds SessionContext with goals + usage data
   │   ├── OllamaCoachProvider — LLM-based coaching (llama3.2)
@@ -218,6 +234,27 @@ owner. Its temporary backfill default is removed before new writes.
 Downgrade refuses to merge private journals or discard accounts, preferences or invitations.
 Old builds don't filter by player. [Stop every old instance](SETUP.md#production-is-manual),
 including local pairing servers, before the first production migration.
+
+[SessionEditRevision](Migrations/20261222104905_SessionEditRevision.cs) starts existing entries
+at revision zero. Edits and deletes lock the player's session before touching its check-ins.
+EF checks the revision on both paths. Each correction, even to a check-in alone, advances it
+in the same save as the `SessionEdited` event. A stale edit gets HTTP 409; a stale delete
+returns to Journal with a warning. Downgrade refuses to discard nonzero revisions.
+
+[QuickLogReceipts](Migrations/20261222181717_QuickLogReceipts.cs) keys each form by player and
+a random ID. A concurrent insert loses at the receipt key; its whole save rolls back. An unchanged
+retry gets the original acknowledgement, not a second check-in or debrief. Changed or deleted
+visits return 409. Deletion retains only the two IDs, not a copy of the note. Downgrade refuses
+to discard receipts. Existing and non-Quick-log visits have no receipt.
+
+The [browser](wwwroot/js/quick-log.js) keeps the draft in the tab until the response confirms
+that form ID. The first tap fixes the local practice date. Without JavaScript the form uses
+the day it opened and a normal redirect. New writes accept today or yesterday; a previously
+saved receipt can still be confirmed later.
+
+`POST /practice/SaveQuickLog` uses a [dedicated route](Security/PlayerAuthentication.cs)
+so older binaries cannot mistake a retry for a new visit. The old POST only recovers the draft.
+Both paths require sign-in and antiforgery. No private draft enters the service worker cache.
 
 - EF Core migrations use `dotnet ef` matching the project's EF Core version.
 - `Database.Migrate()` runs on startup — auto-applies pending migrations

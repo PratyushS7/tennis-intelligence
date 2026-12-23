@@ -10,6 +10,7 @@ last reminder back on court. You don't need a watch, video, or an AI service.
 | Join or invite a player | [Player accounts](#player-accounts) |
 | Try the app without recording a match | [First practice](#first-practice) |
 | Plan my next visit and see my progress | [This week](#this-week) |
+| Fix minutes or a reminder without deleting a visit | [Edit a session](#edit-a-session) |
 | Add the website to my phone | [Home-screen setup](SETUP.md#installing-on-phone-pwa) |
 | Test the practice loop without PostgreSQL | [Quick check](SETUP.md#quick-check-without-a-database) |
 | Run the website in a browser | [Local setup](SETUP.md#local-setup) |
@@ -33,12 +34,19 @@ that the hosted site is running it. See [how to check a release](SETUP.md#check-
 **Didn't try it** saves the session and any reminder without rating the goal. **No goal today**
 keeps a note with the session only. Use **More → Detailed log** for a different date or several goals.
 
+**Weak connection?** Leave Quick log open. If you see **Retry save**, reconnect and tap it.
+Even if the first save went through, the same form counts once. **Check Journal** before starting
+over. Open a fresh Quick log for a second visit, even on the same day. Unsaved drafts stay only
+in the open tab, not in offline storage. A retry after midnight keeps the day you first tapped
+Save. Use **Detailed log** if an unsaved practice is more than a day old.
+
 These are your impressions, not technique scores. This website does not analyse video.
 
 ## This week
 
 Set **Sessions per week** in **My profile** and choose a focus on **Today**. The plan suggests
-what to try, not which days you must play. For example, with two sessions and *Second serve targets*:
+what to try, not which days you must play. For example, with two sessions and *Second serve targets*
+at intermediate level:
 
 1. Try five wide second serves from each side. Expand **After your next check-in** to preview the next drill.
 2. Save a check-in with **Quick log**. At **1 of 2 sessions**, repeat the set using your last note.
@@ -48,6 +56,20 @@ what to try, not which days you must play. For example, with two sessions and *S
 Every logged session counts once, including **Didn't try it** and **No goal today**. Only a
 check-in on the chosen focus advances its drill. Changing the target, backdating a log or deleting
 a session updates the plan. Progress resets on Sunday in your local time; the focus and reminder stay.
+
+## Edit a session
+
+Open **Journal → Edit session** (**Edit** in the desktop table). Correct the minutes, change
+how a recorded focus felt, or update a note. **Save changes** returns to the same journal;
+**Cancel** leaves it alone. Today and the weekly recap use the corrected entry, not a second visit.
+
+For a single focus without a separate session note, you can switch between **Didn't try it**
+and a rating. The reminder stays with that focus. With multiple goals or a separate session
+note, edit the ratings and notes individually instead. An edit never moves a visit to a
+different day or goal, changes your current focus, or rewrites a linked watch workout.
+
+If another tab saved first, copy your draft before selecting **Reload session**. If the other
+tab deleted the visit, you can still copy your unsaved notes before returning to Journal.
 
 ## Features
 
@@ -59,9 +81,14 @@ a session updates the plan. Progress resets on Sunday in your local time; the fo
   Never share the owner password.
 - **Join:** on the sign-in page select **I have an invitation**. Enter the code, a username
   (3–32 characters) and a passphrase (15–128 characters). Confirm it and select **Create account**.
-- **Set up:** choose your level, sessions per week, practice style and one drill or personal goal.
-  Select **Start practising** to see it on Today. If you left after creating the account, sign
-  back in to finish setup; you don't need another invitation.
+- **Set up:** choose your level, sessions per week and practice style. Tap **Use this drill** to
+  accept the suggestion, pick another drill or write a personal goal. Select **Start practising**
+  to see it on Today. Sign back in to finish an interrupted setup without another invitation.
+- **Suggestions:** solo practice starts with serve targets, partner rallies with a crosscourt
+  challenge, coached practice with feeds, and match play with a between-point reset. Level changes
+  the challenge. For instance, beginners aim for the middle of the box; advanced players call
+  wide or down the T. A profile change adapts the exercise, not your chosen goal or past check-ins.
+  Completing or archiving a goal keeps its instructions available from Journal.
 - **Return:** use your username and passphrase, not the invitation code. Edit your preferences or
   sign out under **My profile**. Editing your profile does not replace your goals.
 - **Privacy:** journals, goals, check-ins, insights and coaching history are separate. The existing
@@ -101,7 +128,7 @@ without waiting for another practice.
 ### 📋 Journal
 - All sessions with ratings, energy, focus results
 - Desktop table + mobile card views
-- Session deletion
+- [Session corrections](#edit-a-session) and deletion
 
 ### 🤖 AI Coach
 - Multi-turn chat with Ollama LLM (llama3.2) or rule-based fallback
@@ -193,8 +220,8 @@ adds per-field source metadata: NotReported (0), UserReported (1), Unverified (2
 `SessionType` already was nullable. Deploy this schema with the application (startup applies migrations).
 **Historical raw values are never rewritten.** The candidate predicate
 `ExternalWorkoutId IS NOT NULL AND EnergyLevel = 5 AND SessionType = 'Practice'` is not safe:
-there is no session-edit route, but the manual create route binds the session model and can
-create linked sessions with genuine values. Older unlinked quick logs are also indistinguishable
+the manual create route can create linked sessions with genuine values. The editor does not
+change energy, type or their provenance. Older unlinked quick logs are also indistinguishable
 from manual entries. Instead, the metadata migration marks **every historical energy 5** and
 **every historical type Practice** Unverified, independently and regardless of workout linkage.
 Other non-null energy and nonempty types are marked UserReported: the inspected phone, quick-log,

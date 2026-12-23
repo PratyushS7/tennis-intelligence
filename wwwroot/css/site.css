@@ -451,9 +451,13 @@ html {
 .focus-picker h3, .quick-log legend { font-weight: 650; font-size: 15px; }
 .focus-picker h3 { margin: 18px 0 8px; }
 .quick-log { max-width: 540px; margin: auto; }
+#quickStatus:not(:empty) { margin-top: 14px; font-weight: 600; color: var(--ink); scroll-margin-bottom: 200px; }
+#quickLog .practice-action:disabled { opacity: .65; }
 .account { overflow-wrap: anywhere; }
-.account .validation-summary-valid { display: none; }
+.account .validation-summary-valid, .edit-session .validation-summary-valid { display: none; }
 .account .form-text { color: var(--muted); }
+.starter-preview { padding: 12px 14px; background: var(--soft); border-radius: 12px; font-size: 14px; }
+.starter-preview strong { display: block; margin-bottom: 4px; color: var(--court); }
 .weekly-options { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .practice-panel .form-label { font-size: 14px; font-weight: 650; }
 .practice-panel :is(.form-control, .form-select) { min-height: 48px; font-size: 16px; border-radius: 12px; }
@@ -477,6 +481,8 @@ html {
 .duration-options, .feeling-options { display: grid; gap: 8px; font-size: 14px; }
 .duration-options { grid-template-columns: repeat(3, 1fr); margin: 10px 0 18px; }
 .feeling-options { grid-template-columns: 1fr 1fr; }
+.feeling-options.rated-only { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.edit-session .practice-action { scroll-margin-bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
 :is(.feeling-options, .weekly-options) input:checked + label { color: white; background: var(--court); }
 :is(.feeling-options, .weekly-options) input:focus-visible + label { outline: 3px solid #3973cf; outline-offset: 2px; }
 .journal-focus { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 8px; }

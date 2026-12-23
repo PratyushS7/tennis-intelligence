@@ -20,6 +20,10 @@
     <a class="practice-link" asp-page="/Index" asp-page-handler="QuickLog">Log a session</a>
 </div>
 
+@if (TempData["Error"] is string error)
+{
+    <div class="alert alert-warning" role="alert">@error</div>
+}
 @if (TempData["Success"] != null)
 {
     <div class="alert alert-success alert-dismissible fade show" role="alert">
@@ -139,8 +143,10 @@ else
                             }
                         </td>
                         <td>
+                            <a class="practice-link" asp-page="/EditSession" asp-route-id="@s.Id">Edit</a>
                             <form method="post" asp-page-handler="Delete" asp-route-id="@s.Id"
                                   onsubmit="return confirm('Delete this session?')">
+                                <input type="hidden" name="revision" value="@s.EditRevision" />
                                 <button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Delete session">🗑️</button>
                             </form>
                         </td>
@@ -190,9 +196,11 @@ else
                             else if (s.FocusAchieved == false) { <span>❌</span> }
                         </div>
                     }
-                    <div class="mt-2 text-end">
+                    <div class="mt-2 d-flex justify-content-between align-items-center">
+                        <a class="practice-link" asp-page="/EditSession" asp-route-id="@s.Id">Edit session</a>
                         <form method="post" asp-page-handler="Delete" asp-route-id="@s.Id"
                               onsubmit="return confirm('Delete this session?')">
+                            <input type="hidden" name="revision" value="@s.EditRevision" />
                             <button type="submit" class="btn btn-sm btn-outline-danger">🗑️ Delete</button>
                         </form>
                     </div>
